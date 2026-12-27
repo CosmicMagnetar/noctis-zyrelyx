@@ -1,6 +1,7 @@
 # Plan to Dec 31 (submission closes Dec 31, 8:45 PM IST)
 
-Entry scope: two real harnesses, the CPU check and the whiteboard. Everything else waits.
+Entry scope: two real harnesses, the CPU check, the whiteboard, the terminal view and the 3D office app.
+Everything else waits.
 
 ## Dec 27 (done)
 - [x] Fresh repo, December-only code
@@ -10,6 +11,9 @@ Entry scope: two real harnesses, the CPU check and the whiteboard. Everything el
 - [x] Whiteboard file; harnesses post notes to it from their own terminal
 - [x] Optional API brain (Gemini, OpenRouter, any OpenAI-compatible model) and per-harness models
 - [x] Demo mode with stand-in harnesses; tests pass
+- [x] Terminal view (`noctis watch`): desks, tasks, CPU, live whiteboard log
+- [x] App with 3D office (`noctis run --ui` / `noctis serve`): desks per harness, status lights, handoff animations,
+      whiteboard on the wall, CPU bar, post a message to a harness. Not yet looked at in a real browser.
 - [ ] Krishna: register on the Devpost page
 
 ## Dec 28: connect two real harnesses, one at a time
@@ -19,8 +23,10 @@ Entry scope: two real harnesses, the CPU check and the whiteboard. Everything el
 4. `--brain claude` so Claude Code plans for both
 5. Retry a crashed harness once; mark it failed and keep going if it crashes again
 
-## Dec 29: show it, put it online
-- Small web page that reads the whiteboard file and shows lanes per harness, live CPU, tasks and messages
+6. Open the 3D office during these runs and note what looks wrong or is hard to read
+
+## Dec 29: polish the views, put it online
+- Fix what Dec 28 showed in the 3D office; make the terminal view's colors and layout clearer
 - Hosted version runs `--demo` (judges can't use your subscriptions); the video shows the real harnesses
 - ARCHITECTURE.md: layers, adapters, scheduler and CPU rule, whiteboard format, brains
 
@@ -33,5 +39,8 @@ Entry scope: two real harnesses, the CPU check and the whiteboard. Everything el
 - Make the repo public or share it with judges (Krishna's call)
 - Submit by the afternoon, well before 8:45 PM IST
 
-## Later (after the hackathon)
+## Later (after the hackathon; won't fit by Dec 31)
+- Terminal view as a full harness of its own: type goals, edit the split and answer questions inside it
+- Packaged desktop app (instead of a page on localhost)
+- In the 3D office: drag a task to another desk, avatars per harness, a room per project
 - Driving each harness's full terminal UI, more harnesses, learned skill profiles, harness-to-harness task requests

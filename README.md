@@ -27,6 +27,16 @@ Who plans and reviews (`--brain`):
 
 Any harness can also get a different model: `--model claude=sonnet --model aider=openrouter/...`.
 
+## Seeing a run
+
+- **Terminal view:** `python -m noctis watch --board runs/board-<time>.json` shows a desk per harness
+  (working, handing in, sent back, done), the task board, CPU and the whiteboard log, live. `q` quits.
+- **The app (3D office):** `python -m noctis run "..." --ui` (or `python -m noctis serve --board FILE`) and
+  open http://127.0.0.1:8765. Each harness sits at a desk with a status light and a label showing its task
+  and latest note; the manager sits at the front; handoffs fly between desks; the whiteboard on the back
+  wall shows To do, Working, Done and Stuck. The side panel has CPU, tasks, the log, and a box to post a
+  message to one harness or everyone. Drag to orbit, scroll to zoom. The page loads three.js from unpkg.
+
 ## Setup
 
 Python 3.10+, no third-party packages.
@@ -60,6 +70,9 @@ Run each one's `--help` before a demo and fix `noctis/harnesses.py` if a flag ch
 - `noctis/whiteboard.py`: the shared board
 - `noctis/cpu.py`: CPU monitor
 - `noctis/providers.py`: optional API path for the manager
+- `noctis/view.py`: turns the whiteboard into desk states for both views
+- `noctis/tui.py`: terminal view
+- `noctis/server.py`, `noctis/web/`: the app and its 3D office
 
 ## Tests
 

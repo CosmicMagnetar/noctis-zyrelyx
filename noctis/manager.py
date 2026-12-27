@@ -146,6 +146,7 @@ class Manager:
         self.max_parallel, self.max_revisions, self.cwd = max_parallel, max_revisions, cwd
         self.ask = ask  # None means run without questions (--yes)
         self.extra = ""
+        board.harnesses = [{"name": h.name, "skills": h.skills, "model": h.model} for h in harnesses]
 
     # step 1: plan
     def plan(self, goal: str) -> list[Task]:
@@ -191,10 +192,14 @@ class Manager:
         throttled = False
         while queue or running:
             self.board.merge_notes()
+            if running and time.time() - getattr(self, "_cpu_at", 0) > 1:
+                self._cpu_at = time.time()
+                self.board.cpu = round(self.cpu.percent(), 1)
             for tid in [k for k, th in running.items() if not th.is_alive()]:
                 running.pop(tid)
             if queue and len(running) < self.max_parallel:
-                if running and self.cpu.busy():
+                busy = bool(running) and self.cpu.busy()
+                if busy:
                     if not throttled:
                         self.board.post("manager", "throttle",
                                         f"CPU over {self.cpu.limit:.0f}%, queuing the rest one at a time")

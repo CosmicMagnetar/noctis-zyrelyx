@@ -2,6 +2,8 @@
 
   python -m noctis detect                      list the harnesses installed here
   python -m noctis run "goal" [options]        plan, confirm, run, check
+  python -m noctis watch --board FILE          live terminal view of a run
+  python -m noctis serve --board FILE          the app with the 3D office (http://127.0.0.1:8765)
   python -m noctis board show --board FILE     print a whiteboard
   python -m noctis board note --board FILE --as NAME [--task ID] "text"
 """
@@ -79,6 +81,12 @@ def cmd_run(a) -> int:
     mgr = Manager(harnesses, board, brain, CpuMonitor(a.cpu_limit), max_parallel=a.max_parallel,
                   cwd=a.cwd, ask=None if a.yes else input)
     print(f"Harnesses: {', '.join(h.name for h in harnesses)} | brain: {brain.name} | board: {board_path}")
+    if a.ui:
+        import threading
+        from .server import serve
+        srv = serve(board_path, port=a.port)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        print(f"Office: http://127.0.0.1:{a.port}   Terminal view: python -m noctis watch --board {board_path}")
     try:
         final = mgr.run(a.goal)
     except (BudgetExceeded, ProviderError) as e:
@@ -88,9 +96,33 @@ def cmd_run(a) -> int:
     if final is None:
         return 1
     print("\n=== Result ===\n" + final)
+    if a.ui and a.hold:
+        try:
+            print("Office still open; Ctrl+C to close.")
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
     if budget.used:
         print(f"\nAPI tokens used by the manager: {budget.used} of {budget.cap}")
     return 0 if all(t.status == "done" for t in board.tasks.values()) else 1
+
+
+def cmd_watch(a) -> int:
+    from .tui import watch
+    watch(a.board)
+    return 0
+
+
+def cmd_serve(a) -> int:
+    from .server import serve
+    srv = serve(a.board, a.host, a.port)
+    print(f"Noctis office: http://{a.host}:{a.port}  (Ctrl+C to stop)")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return 0
 
 
 def cmd_board(a) -> int:
@@ -127,7 +159,20 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--cwd", default=".", help="folder the harnesses work in")
     r.add_argument("--board", help="whiteboard file (default runs/board-<time>.json)")
     r.add_argument("--yes", action="store_true", help="skip the confirm questions")
+    r.add_argument("--ui", action="store_true", help="also open the 3D office app while the run goes")
+    r.add_argument("--port", type=int, default=8765)
+    r.add_argument("--hold", action="store_true", help="keep the app open after the run until Ctrl+C")
     r.set_defaults(fn=cmd_run)
+
+    w = sub.add_parser("watch", help="live terminal view of a whiteboard")
+    w.add_argument("--board", required=True)
+    w.set_defaults(fn=cmd_watch)
+
+    s = sub.add_parser("serve", help="the app with the 3D office")
+    s.add_argument("--board", required=True)
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8765)
+    s.set_defaults(fn=cmd_serve)
 
     b = sub.add_parser("board", help="show a whiteboard or add a note to it")
     b.add_argument("action", choices=["show", "note"])

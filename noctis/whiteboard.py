@@ -44,6 +44,8 @@ class Whiteboard:
     def __init__(self, path: str | None = None):
         self.path = path
         self.goal = ""
+        self.harnesses: list[dict] = []  # roster: name, skills, model
+        self.cpu: float | None = None
         self.tasks: dict[str, Task] = {}
         self.entries: list[Entry] = []
         self._lock = threading.RLock()
@@ -83,6 +85,8 @@ class Whiteboard:
         with self._lock:
             return {
                 "goal": self.goal,
+                "harnesses": self.harnesses,
+                "cpu": self.cpu,
                 "tasks": [asdict(t) for t in self.tasks.values()],
                 "entries": [asdict(e) for e in self.entries],
             }

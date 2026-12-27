@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noctis office</title>
+<style>
+  :root { --bg:#0e1116; --panel:#161b22; --line:#2a313c; --text:#e6edf3; --muted:#8b949e;
+          --work:#3fb6ff; --wait:#e3b341; --back:#f0883e; --done:#3fb950; --fail:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, sans-serif; height:100vh; display:flex; }
+  #office { flex:1; position:relative; min-width:0; }
+  #office canvas { display:block; }
+  #labels { position:absolute; inset:0; pointer-events:none; }
+  .tag { position:absolute; transform:translate(-50%,-100%); background:rgba(22,27,34,.92); border:1px solid var(--line);
+         border-radius:8px; padding:6px 9px; max-width:220px; font-size:12px; white-space:nowrap; overflow:hidden; }
+  .tag b { display:block; font-size:13px; }
+  .tag .st { font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .tag .last { color:var(--muted); text-overflow:ellipsis; overflow:hidden; }
+  aside { width:380px; background:var(--panel); border-left:1px solid var(--line); display:flex; flex-direction:column; }
+  aside header { padding:14px 16px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:16px; letter-spacing:.08em; }
+  #goal { color:var(--muted); margin-top:4px; }
+  #cpu { margin-top:10px; height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
+  #cpu i { display:block; height:100%; width:0; background:var(--done); transition:width .4s, background .4s; }
+  #cpuText { font-size:12px; color:var(--muted); margin-top:4px; }
+  section { padding:10px 16px; border-bottom:1px solid var(--line); }
+  section h2 { margin:0 0 6px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .task { display:flex; gap:8px; padding:3px 0; font-size:13px; }
+  .pill { font-size:11px; border-radius:10px; padding:1px 7px; border:1px solid currentColor; }
+  #log { flex:1; overflow:auto; padding:10px 16px; font:12px/1.5 ui-monospace, monospace; }
+  #log div { padding:2px 0; border-bottom:1px dashed #1f252d; }
+  #log .who { color:var(--work); }
+  form { display:flex; gap:6px; padding:10px 16px; border-top:1px solid var(--line); }
+  select, input, button { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  input { flex:1; min-width:0; }
+  button { cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="office"><div id="labels"></div></div>
+<aside>
+  <header>
+    <h1>NOCTIS</h1>
+    <div id="goal">Waiting for a run…</div>
+    <div id="cpu"><i></i></div>
+    <div id="cpuText">CPU</div>
+  </header>
+  <section><h2>Tasks</h2><div id="tasks"></div></section>
+  <div id="log"></div>
+  <form id="say">
+    <select id="to"><option value="">everyone</option></select>
+    <input id="msg" placeholder="Post to the whiteboard" autocomplete="off">
+    <button>Post</button>
+  </form>
+</aside>
+<script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module" src="office.js"></script>
+</body>
+</html>
