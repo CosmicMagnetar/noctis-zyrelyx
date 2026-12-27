@@ -1,28 +1,37 @@
 # Plan to Dec 31 (submission closes Dec 31, 8:45 PM IST)
 
-## Dec 27: first run (done)
+Entry scope: two real harnesses, the CPU check and the whiteboard. Everything else waits.
+
+## Dec 27 (done)
 - [x] Fresh repo, December-only code
-- [x] Manager plans, two workers run in parallel, manager reviews and sends back once, final answer
-- [x] Shared board event log, token cap, swappable providers (mock, Gemini, OpenRouter)
+- [x] Harness adapters (Claude Code checked; Codex, Gemini, Aider, OpenCode to check), detection
+- [x] Manager: plan by skills, confirm and edit the split, run, review, send back once
+- [x] CPU check: drops from side by side to one at a time when the machine is busy
+- [x] Whiteboard file; harnesses post notes to it from their own terminal
+- [x] Optional API brain (Gemini, OpenRouter, any OpenAI-compatible model) and per-harness models
+- [x] Demo mode with stand-in harnesses; tests pass
 - [ ] Krishna: register on the Devpost page
-- [ ] Krishna: get a free Gemini or OpenRouter key and do one real run
 
-## Dec 28: show each handoff, handle errors
-- Small web page (FastAPI or stdlib server + one HTML file) that streams board events live: lanes for manager and each worker, arrows for assign/result/review/revise
-- Retry a failed model call once, then mark that subtask as failed and carry on
-- Handle bad planner JSON (ask once more, then fall back to one subtask per worker)
-- Show tokens used against the cap on the page
+## Dec 28: connect two real harnesses, one at a time
+1. Claude Code alone: `noctis run "..." --harness claude --cwd <test repo>`; check output parsing and file edits
+2. Second harness (Gemini CLI or Codex, whichever is installed): check its flags with `--help`, fix the adapter, run alone
+3. Both together on one small goal in a scratch repo; check the split and the send-back
+4. `--brain claude` so Claude Code plans for both
+5. Retry a crashed harness once; mark it failed and keep going if it crashes again
 
-## Dec 29: put it online, write the summary
-- Deploy (Render or Vercel) with the mock provider as default and a key field or server-side key with a low cap
-- ARCHITECTURE.md: design, agent roles, board events, provider layer, limits
-- Setup section checked from a clean clone
+## Dec 29: show it, put it online
+- Small web page that reads the whiteboard file and shows lanes per harness, live CPU, tasks and messages
+- Hosted version runs `--demo` (judges can't use your subscriptions); the video shows the real harnesses
+- ARCHITECTURE.md: layers, adapters, scheduler and CPU rule, whiteboard format, brains
 
 ## Dec 30: walkthrough video
-- 2 to 3 minute screen recording: goal in, live board, a revise round, final answer, token cap
+- 2 to 3 minutes: detect, plan and edit the split, two harnesses side by side, CPU queueing, a send-back, final result
 - Fill in the Devpost page text and screenshots
 
 ## Dec 31: submit
-- Check every link (repo, live demo, video) from a logged-out browser
-- Repo must be public or shared with judges before submitting (Krishna's call)
+- Check repo, live demo and video links from a logged-out browser
+- Make the repo public or share it with judges (Krishna's call)
 - Submit by the afternoon, well before 8:45 PM IST
+
+## Later (after the hackathon)
+- Driving each harness's full terminal UI, more harnesses, learned skill profiles, harness-to-harness task requests

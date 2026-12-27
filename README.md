@@ -1,41 +1,65 @@
 # Noctis
 
-A manager agent that runs a small team of AI workers. You give it a goal; the
-manager splits it into subtasks, hands one to each worker, checks what comes
-back, sends weak work back with feedback, and writes the final answer from the
-accepted work. Every handoff is posted to a shared board, so the whole run can
-be followed step by step.
+Noctis runs the coding harnesses you already have installed (Claude Code, Codex
+CLI, Gemini CLI, Aider, OpenCode) as one team. It has no model of its own. It is
+a layer above the harnesses: it finds them, splits your goal by what each one is
+good at, checks the split with you, runs each harness through its own
+command-line app on your own sign-in, checks the work, and sends weak work back.
 
 Built for the Zyrelyx Global AI Hackathon (theme: multi-agent orchestration).
 All code in this repository was written in December 2026.
 
 ## How a run works
 
-```
-goal -> manager.plan -> [assign t1 -> worker-1]   [assign t2 -> worker-2]   (in parallel)
-                              result -> review          result -> review
-                                         accept           revise -> result -> review -> accept
-        -> manager.synthesize -> final answer
-```
+1. **Find:** `noctis detect` lists the harnesses on your PATH and their skills.
+2. **Plan:** the manager splits the goal into tasks and gives each to the best-fitting harness.
+3. **Confirm:** you see the split, can move tasks (`t1=codex`), add a note every harness gets, then say go.
+4. **Run:** harnesses run side by side. If CPU stays over the limit, the manager stops starting
+   new ones in parallel and queues them one at a time.
+5. **Whiteboard:** every claim, note, result, review and message goes on one shared board
+   (a JSON file). Harnesses post notes to it from their own terminal with `noctis board note`.
+6. **Check:** the manager reviews each result; weak work goes back once with feedback.
 
-- **Manager** (`noctis/agents.py`): plans, assigns, reviews (accept or revise), synthesizes.
-- **Workers**: do one subtask each; on revise they get their last output plus the manager's feedback.
-- **Board** (`noctis/board.py`): ordered event log of every step (goal, plan, assign, result, review, revise, final, error). Printed live and saved as JSON with `--save`.
-- **Providers** (`noctis/providers.py`): swappable model layer. `mock` (offline, no key), `gemini` (free tier), `openrouter` (free models, or any OpenAI-compatible API).
-- **Token cap**: one budget shared by every agent in a run; the run stops cleanly when it is reached.
+Who plans and reviews (`--brain`):
+- `rules` (default): no model, matches tasks to skills.
+- a harness name, e.g. `--brain claude`: that harness plans and reviews.
+- `api:gemini` or `api:openrouter` with `--brain-model`: any model through an API, with a token cap.
+
+Any harness can also get a different model: `--model claude=sonnet --model aider=openrouter/...`.
 
 ## Setup
 
-Python 3.10+; no third-party packages.
+Python 3.10+, no third-party packages.
 
 ```bash
-python -m noctis "Plan a weekend study schedule for operating systems"            # offline mock
-GEMINI_API_KEY=... python -m noctis "your goal" --provider gemini --token-cap 20000
-OPENROUTER_API_KEY=... python -m noctis "your goal" --provider openrouter --save runs/run1.json
+python -m noctis detect
+python -m noctis run "Add a CSV export to the members page" --demo        # two stand-in harnesses, any machine
+python -m noctis run "Add a CSV export to the members page" --cwd ../club-site
+python -m noctis run "..." --brain claude --cpu-limit 80 --max-parallel 2
+python -m noctis board show --board runs/board-<time>.json
 ```
 
-Options: `--workers N`, `--model ID`, `--token-cap N`, `--save FILE`. Keys come from
-environment variables only (see `.env.example`); never put them in the code.
+API keys for an `api:` brain come from environment variables only (see `.env.example`).
+
+## Harness commands
+
+| Harness | Command Noctis runs | Checked |
+| - | - | - |
+| Claude Code | `claude -p PROMPT --output-format json --permission-mode acceptEdits` | against its docs, Dec 27 |
+| Codex CLI | `codex exec PROMPT` | not yet |
+| Gemini CLI | `gemini -p PROMPT` | not yet |
+| Aider | `aider --message PROMPT --yes-always` | not yet |
+| OpenCode | `opencode run PROMPT` | not yet |
+
+Run each one's `--help` before a demo and fix `noctis/harnesses.py` if a flag changed.
+
+## Layout
+
+- `noctis/harnesses.py`: one adapter per harness, plus a stand-in for demos
+- `noctis/manager.py`: plan, confirm, run with the CPU check, review, send back
+- `noctis/whiteboard.py`: the shared board
+- `noctis/cpu.py`: CPU monitor
+- `noctis/providers.py`: optional API path for the manager
 
 ## Tests
 

@@ -1,9 +1,9 @@
-"""Model layer for Noctis.
+"""Optional API path for Noctis.
 
-Every agent talks to a model through a Provider. Providers are swappable, so a
-run can use a free tier (Gemini or OpenRouter free models) while testing, or the
-offline MockProvider when no key is set. A TokenBudget shared by all agents in a
-run stops the run once its token cap is reached.
+Noctis runs installed harnesses; it needs no model of its own. These providers
+let the manager plan and review with any model through an API instead (Gemini
+free tier, any OpenRouter model, or any OpenAI-compatible URL), with a shared
+token cap per run. MockProvider is for tests.
 """
 
 from __future__ import annotations
