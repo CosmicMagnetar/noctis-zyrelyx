@@ -22,7 +22,6 @@ Everything else waits.
 3. Both together on one small goal in a scratch repo; check the split and the send-back
 4. `--brain claude` so Claude Code plans for both
 5. Retry a crashed harness once; mark it failed and keep going if it crashes again
-
 6. Open the 3D office during these runs and note what looks wrong or is hard to read
 
 ## Dec 29: polish the views, put it online
