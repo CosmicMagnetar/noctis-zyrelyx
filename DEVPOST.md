@@ -71,5 +71,6 @@ running each worktree in a container so a team can share one queue.
 
 ## Third-party code and tools
 
-three.js 0.160 (MIT). Claude was used as a coding assistant. Claude Code, Codex, Gemini CLI, Aider and OpenCode are run
+three.js 0.160 (MIT). Claude was used as a coding assistant, and Google Gemini for concept images of the logo, which was
+then redrawn as SVG. Claude Code, Codex, Gemini CLI, Aider and OpenCode are run
 unmodified; Noctis is not affiliated with their makers. All project code was written in December 2026.

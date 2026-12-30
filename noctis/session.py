@@ -15,9 +15,10 @@ import sys
 
 from .app import new_board
 from .browse import Browser
+from .companion import Room, card, greet, shown
 from .harnesses import detect, roster
 from .logo import banner, name
-from .term import Keys, Line, Screen, agent, clean, frame, paint
+from .term import Keys, Line, Screen, agent, clean, frame, interactive, paint
 from .view import load, snapshot
 from .workspace import merge_result
 
@@ -32,6 +33,7 @@ HELP = [
     ("/merge", "merge the last result into your branch"),
     ("/office", "the last run in the app window; during a run, live"),
     ("/app", "open the Noctis app on this project"),
+    ("/pet", "visit Noctis: pet it, feed it a star, ask how things are; /pet off hides it"),
     ("/help", "this list"),
     ("/quit", "leave (or Ctrl+D)"),
 ]
@@ -80,6 +82,7 @@ class Session:
         self.agents = list(self.found)
         self.brain = "claude" if "claude" in self.found else "rules"
         self.check, self.models, self.last = "", {}, None
+        self._typed = ""  # keys pressed while the welcome was still moving
 
     def say(self, *lines: Line) -> None:
         for l in lines:
@@ -87,6 +90,12 @@ class Session:
 
     def tell(self, text: str, style: str = "") -> None:
         self.say([("  " + text, style)])
+
+    def react(self, mood: str, text: str, style: str = "") -> None:
+        """Say something with the face beside it, or as a plain line where there is no room for one."""
+        if not shown(self.screen):
+            return self.tell(text, style)
+        self.say([], *card(mood, text, 1.0, self.screen.size[0]))
 
     # --- what the user sees -------------------------------------------------
     def status(self) -> None:
@@ -113,11 +122,16 @@ class Session:
 
     def welcome(self) -> None:
         wide = self.screen.size[0] - 1
-        head = banner([("One goal for all your coding agents.", "bold")], [("Nothing is accepted until your own tests pass.", "dim")])
-        self.say([], *[[("   ", ""), *l] for l in (head if wide >= 64 else name())], [], *frame(self.settings(), min(wide, 104)))
+        under = [("One goal for all your coding agents.", "bold")], [("Nothing is accepted until your own tests pass.", "dim")]
+
+        def head(face="happy"):
+            return [[], *[[("   ", ""), *l] for l in (banner(*under, face=face) if wide >= 64 else name())], []]
+        if interactive() and shown(self.screen):
+            self._typed = greet(self.screen, head)
+        self.say(*head(), *frame(self.settings(), min(wide, 104)))
         if not self.found:
             self.tell("Install Claude Code, Codex, Gemini CLI, OpenCode or Aider to begin, or type /demo.", "yellow")
-        self.say([("    Type a goal, or /demo to see one.  /tasks  /agents  /office  /help", "dim")])
+        self.say([("    Type a goal, or /demo to see one.  /tasks  /agents  /office  /pet  /help", "dim")])
 
     def loop(self) -> int:
         self._completion()
@@ -125,7 +139,7 @@ class Session:
         while True:
             print()
             try:
-                text = input("› ").strip()
+                text = self._ask()
             except EOFError:
                 print()
                 return 0
@@ -139,6 +153,25 @@ class Session:
                 self.handle(text)
             except KeyboardInterrupt:
                 print()
+
+    def _ask(self) -> str:
+        typed, self._typed = self._typed, ""
+        if "\x03" in typed:
+            raise KeyboardInterrupt
+        first, enter, _ = typed.replace("\r", "\n").partition("\n")
+        first = "".join(c for c in first if c.isprintable())
+        if enter and first:
+            self.tell(f"› {first}")
+            return first.strip()
+        try:
+            import readline
+        except ImportError:
+            return (first + input("› " + first)).strip()
+        readline.set_startup_hook((lambda: readline.insert_text(first)) if first else None)
+        try:
+            return input("› ").strip()
+        finally:
+            readline.set_startup_hook(None)
 
     def _completion(self) -> None:
         try:
@@ -156,6 +189,8 @@ class Session:
         readline.set_completer_delims(" ")
         libedit = "libedit" in (readline.__doc__ or "")
         readline.parse_and_bind("bind ^I rl_complete" if libedit else "tab: complete")
+        # an Esc meant for a view that had just closed must not swallow the slash and turn a command into a goal
+        readline.parse_and_bind('bind "^[/" ed-insert' if libedit else r'"\e/": self-insert')
 
     # --- commands -----------------------------------------------------------
     def handle(self, text: str) -> None:
@@ -168,7 +203,7 @@ class Session:
         if fn:
             return fn(rest.strip())
         close = difflib.get_close_matches("/" + name, [h.split()[0] for h, _ in HELP], 1)
-        self.tell(f"No command /{clean(name)}." + (f" Did you mean {close[0]}?" if close else " /help lists them."), "yellow")
+        self.react("surprised", f"No command /{clean(name)}." + (f" Did you mean {close[0]}?" if close else " /help lists them."), "yellow")
 
     def goal(self, text: str) -> None:
         if not self.agents:
@@ -203,6 +238,9 @@ class Session:
         if rest:
             self.check = "" if rest == "off" else rest
         self.status()
+        if rest:
+            self.react("wink" if self.check else "worried", "I'll run that on every piece of work." if self.check
+                       else "Without a check I can only go by what the agents say.")
 
     def do_agents(self, rest) -> None:
         names = rest.replace(",", " ").split()
@@ -237,6 +275,23 @@ class Session:
         new = [n for n in self.found if n not in before]
         self.agents += new
         self.tell(f"{', '.join(new)} is connected." if new else "Done.", "green")
+
+    def news(self) -> str:
+        """How things stand, in a sentence."""
+        team = f"{len(self.agents)} {'agent is' if len(self.agents) == 1 else 'agents are'} ready" if self.agents else "No agents connected yet"
+        check = f"your check is {clean(self.check)}" if self.check else "there's no check yet"
+        last = "" if not self.last else " The last run left work to merge." if self.last["branch"] else " The last run left nothing to merge."
+        return f"{team}, and {check}.{last}"
+
+    def do_pet(self, rest) -> None:
+        if rest in ("off", "on"):
+            os.environ["NOCTIS_PET"] = rest
+            return self.tell("Noctis keeps out of sight. /pet on brings it back.", "dim") if rest == "off" else self.react("happy", "I'm back!")
+        if not interactive() or not shown(self.screen, 16):
+            return self.tell("Noctis needs a colour terminal of at least 64 by 16, and /pet on.", "yellow")
+        with Keys() as keys:
+            Room(self.news()).show(self.screen, keys)
+        self.react("happy", "Come back any time.")
 
     def do_app(self, _) -> None:
         subprocess.Popen([sys.executable, "-m", "noctis", "app", "--idle", self.cwd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -274,7 +329,7 @@ class Session:
         if not last:
             return
         ok, text = merge_result(last["cwd"], last["branch"])
-        self.tell("Merged into the demo's throwaway project." if ok and last["demo"] else clean(text), "green" if ok else "yellow")
+        self.react("stars" if ok else "worried", "Merged into the demo's throwaway project." if ok and last["demo"] else clean(text), "green" if ok else "yellow")
 
     def do_office(self, _) -> None:
         if not self.last:

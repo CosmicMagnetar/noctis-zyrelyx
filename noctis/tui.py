@@ -12,6 +12,7 @@ import re
 import threading
 import time
 
+from .companion import Companion, card, ending, shown
 from .term import Field, Keys, Line, Screen, agent, clean, frame, pad, wrap
 from .view import load, snapshot
 from .whiteboard import Whiteboard
@@ -168,12 +169,18 @@ def ask_lines(field: Field, hint: str, below: str, size: tuple[int, int]) -> lis
     return [*box, [("    " + below, "dim")]]
 
 
+def farewell(screen: Screen, snap: dict, final: dict) -> list[Line]:
+    """The companion's face on how a run ended."""
+    return [*card(*ending(snap, bool(final["data"].get("ok"))), 1.0, screen.size[0]), []] if shown(screen) and snap["tasks"] else []
+
+
 class LiveRun:
     """Shows a run while it happens and takes the user's keys. The manager works in its own thread."""
 
     def __init__(self, screen: Screen | None = None):
         self.screen, self.field = screen or Screen(), Field()
         self.events: queue.Queue = queue.Queue()
+        self.pet = Companion()
         self.titles: dict[str, str] = {}
         self._waiting: threading.Event | None = None  # set while the plan waits for a yes
         self._approved = False
@@ -243,20 +250,24 @@ class LiveRun:
             board = self.mgr.board.to_dict()
             self.titles = {t["id"]: t["title"] for t in board["tasks"]}
             entry = {"actor": e.actor, "kind": e.kind, "task_id": e.task_id, "text": e.text, "data": e.data}
+            self.pet.react(entry)
             if e.kind == "plan":
                 self.say(*plan_lines(board["tasks"], width))
             elif e.kind == "final":
-                self.say(*result_lines(snapshot(board), entry, width, time.time() - started))
+                self.say(*result_lines(snapshot(board), entry, width, time.time() - started), *farewell(self.screen, snapshot(board), entry))
             else:
                 self.say(*event_lines(entry, width, self.titles))
 
     def _live(self, snap: dict, started: float) -> list[Line]:
         size = self.screen.size
-        width = size[0]
+        width, now = size[0], time.time()
+        # the to-do list comes first: the companion only shows where it fits above it
+        room = 21 + 2 * len(snap["tasks"])
+        pet = self.pet.lines(snap, now, width, bool(self._waiting), bool(self._stopping)) if shown(self.screen, room) else []
         if self._waiting:
-            return [[("  Run this plan?", "bold")],
+            return [*pet, [], [("  Run this plan?", "bold")],
                     *ask_lines(self.field, "Press Enter to run it", "t1=codex moves a task · n cancels · other text is a note for every agent", size)]
-        out = panel_lines(snap, width, time.time(), started, bool(self._stopping))
+        out = [*pet, *panel_lines(snap, width, now, started, bool(self._stopping))]
         if self._stopping:
             return out + [[], [("  Ending the agents. Ctrl+C again leaves at once.", "dim")]]
         if snap["tasks"]:
@@ -294,7 +305,9 @@ class LiveRun:
             if text == "/office" and self.mgr.board.path:
                 from .server import open_office
                 return self.say([("  Office: ", "dim"), (open_office(self.mgr.board.path), "")])
-            return self.say([("  While a run is going there is /office. Ctrl+C stops the run.", "yellow")])
+            if text == "/pet":
+                return self.pet.pet()
+            return self.say([("  While a run is going there are /office and /pet. Ctrl+C stops the run.", "yellow")])
         name, _, rest = text[1:].partition(" ") if text.startswith("@") else ("", "", text)
         if name and name not in self.mgr.harnesses:
             self.say([(f"  No agent called {clean(name)} in this run.", "yellow")])
@@ -313,7 +326,7 @@ class LiveRun:
 
 def watch(path: str, interval: float = 0.5) -> None:
     """Follow a run in another terminal, from its whiteboard file, until it ends."""
-    screen, field, seen, snap, due = Screen(), Field(), 0, snapshot(load("")), 0.0
+    screen, field, seen, snap, due, pet = Screen(), Field(), 0, snapshot(load("")), 0.0, Companion()
     with screen, Keys() as keys:
         while True:
             width = screen.size[0]
@@ -322,18 +335,21 @@ def watch(path: str, interval: float = 0.5) -> None:
                 snap = snapshot(board)
                 titles = {t["id"]: t["title"] for t in board["tasks"]}
                 for e in board["entries"][seen:]:
+                    pet.react(e)
                     if e["kind"] == "goal":
                         screen.update([[], [("  › ", "bold"), (clean(e["text"]), "bold")]])
                     elif e["kind"] == "plan":
                         screen.update(plan_lines(board["tasks"], width))
                     elif e["kind"] == "final":
-                        screen.update(result_lines(snap, e, width, e["at"] - board["entries"][0]["at"]))
+                        screen.update([*result_lines(snap, e, width, e["at"] - board["entries"][0]["at"]), *farewell(screen, snap, e)])
                         return
                     else:
                         screen.update(event_lines(e, width, titles))
                 seen = len(board["entries"])
             started = board["entries"][0]["at"] if board["entries"] else None
-            screen.update(live=[*panel_lines(snap, width, time.time(), started),
+            now = time.time()
+            above = pet.lines(snap, now, width) if shown(screen, 21 + 2 * len(snap["tasks"])) else []
+            screen.update(live=[*above, *panel_lines(snap, width, now, started),
                                 *ask_lines(field, "Write to every agent", "Ctrl+C closes this view; the run goes on", screen.size)])
             typed = keys.read(0.1)
             if "\x03" in typed:
