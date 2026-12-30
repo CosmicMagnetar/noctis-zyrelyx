@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -74,7 +75,18 @@ def cmd_detect(a) -> int:
     return 0
 
 
+def cmd_app(a) -> int:
+    from .app import install, open_app
+    if a.install:
+        where = install()
+        print(f"Added {where}" if where else "Start it with: noctis app")
+        return 0
+    return open_app(a.folder or "", a.port, not a.no_window, a.idle)
+
+
 def cmd_run(a) -> int:
+    if os.environ.get("NOCTIS_APP"):  # the app's Stop button arrives as Ctrl+C, also where a shell had switched that off
+        signal.signal(getattr(signal, "SIGBREAK", signal.SIGINT), signal.default_int_handler)
     if a.demo:
         harnesses = demo_harnesses(a.demo_delay)
         a.cwd, a.check = demo_project(), DEMO_CHECK
@@ -258,6 +270,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--port", type=int, default=8765)
     r.add_argument("--hold", action="store_true", help="keep the app open after the run until Ctrl+C")
     r.set_defaults(fn=cmd_run)
+
+    g = sub.add_parser("app", help="open the Noctis app: give goals and watch the agents in a window")
+    g.add_argument("folder", nargs="?", help="the project to start with")
+    g.add_argument("--port", type=int, default=8765)
+    g.add_argument("--no-window", action="store_true", help="only print the address")
+    g.add_argument("--idle", action="store_true", help="close by itself once its window is closed and no run is going")
+    g.add_argument("--install", action="store_true", help="add Noctis to this computer's apps")
+    g.set_defaults(fn=cmd_app)
 
     w = sub.add_parser("watch", help="live terminal view of a whiteboard")
     w.add_argument("--board", required=True)

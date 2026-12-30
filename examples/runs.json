@@ -1,9 +1,21 @@
 {
   "source": "https://github.com/CosmicMagnetar/noctis-zyrelyx",
   "runs": [
-    { "name": "Watch a real run", "url": "real-run.json",
-      "note": "Recording of a real run: Claude Code, Codex and Gemini CLI. Long waits are shortened." },
-    { "name": "Run a demo now", "url": "/api/demo", "live": true,
-      "note": "Just ran on the server: the real manager, with scripted stand-ins instead of AI agents" }
+    {
+      "name": "A real run, every step",
+      "url": "real-run-steps.json",
+      "note": "Recording of a real run: Claude Code and Codex. Long waits are shortened."
+    },
+    {
+      "name": "A real run with a hand-over",
+      "url": "real-run.json",
+      "note": "Recording of a real run: Claude Code, Codex and Gemini CLI. Long waits are shortened."
+    },
+    {
+      "name": "Run a demo now",
+      "url": "/api/demo",
+      "live": true,
+      "note": "Just ran on the server: the real manager, with scripted stand-ins instead of AI agents"
+    }
   ]
 }

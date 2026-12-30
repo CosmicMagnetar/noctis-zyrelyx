@@ -6,10 +6,12 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 
 STATES = {  # entry kind -> what the harness at that desk is doing
     "claim": "working",
     "note": "working",
+    "step": "working",
     "result": "handing in",
     "review": "waiting",
     "sent_back": "sent back",
@@ -29,7 +31,8 @@ def snapshot(board: dict) -> dict:
     for t in tasks.values():
         if t["assignee"] not in names:
             names.append(t["assignee"])
-    desks = {n: {"name": n, "state": "idle", "task": None, "title": "", "last": "", "done": 0} for n in names}
+    desks = {n: {"name": n, "state": "idle", "task": None, "title": "", "last": "", "done": 0,
+                "doing": "", "since": None, "why": ""} for n in names}
     owner = {tid: t["assignee"] for tid, t in tasks.items()}  # who had the task when each entry was written
     manager = {"name": "manager", "state": "idle", "last": ""}
 
@@ -43,6 +46,16 @@ def snapshot(board: dict) -> dict:
             d["task"] = tid or d["task"]
             d["title"] = tasks.get(tid, {}).get("title", d["title"]) if tid else d["title"]
             d["last"] = e["text"]
+            if e["kind"] == "claim":
+                d["doing"], d["since"] = "", e["at"]
+            elif e["kind"] in ("step", "note"):
+                d["doing"] = e["text"]
+            elif e["kind"] == "result":
+                d["doing"] = ""
+                why = re.match(r"\((\w+)\)", e["text"]) if (e.get("data") or {}).get("ok") is False else None
+                d["why"] = why.group(1) if why else ""
+                if why:
+                    d["state"] = "waiting"  # it stopped, so there is nothing to check
         elif actor == "manager":
             manager["last"] = e["text"]
             manager["state"] = "done" if e["kind"] == "final" else "managing"
@@ -77,7 +90,7 @@ def snapshot(board: dict) -> dict:
         "manager": manager,
         "desks": list(desks.values()),
         "tasks": list(tasks.values()),
-        "entries": board.get("entries", [])[-200:],
+        "entries": board.get("entries", [])[-800:],
         "throttled": any(e["kind"] == "throttle" for e in board.get("entries", [])),
     }
 

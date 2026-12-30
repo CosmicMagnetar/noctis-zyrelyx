@@ -2,46 +2,20 @@
 // to the manager, waits while the check runs, and takes it back or has a rest. You can walk in too.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { Robot, Floor, mat, turn } from "./robot.js";
+import { Robot, Floor, turn } from "./robot.js";
+import { LOOK, paintOf } from "./looks.js";
 
-// each state: label, colour, desk lamp, and where the agent goes
-export const LOOK = {
-  idle: { word: "Free", css: "#a9b3bd", lamp: 0 },
-  working: { word: "Working", css: "#ffc76b", lamp: 1, at: "desk", act: "type" },
-  "handing in": { word: "Handing in", css: "#ffc76b", lamp: 0.25, at: "front" },
-  "being checked": { word: "Being checked", css: "#8fc4ff", lamp: 0.25, at: "front" },
-  waiting: { word: "Waiting", css: "#8fc4ff", lamp: 0.25, at: "front" },
-  "sent back": { word: "Sent back", css: "#ff9b70", lamp: 0.25, at: "front" },
-  done: { word: "Done", css: "#86dba2", lamp: 0, at: "brief", act: "cheer" },
-  failed: { word: "Needs you", css: "#ff8080", lamp: 0.25, at: "front" },
-  out: { word: "Can't continue", css: "#ff8080", lamp: 0, at: "desk", act: "off" },
-  managing: { word: "Managing", css: "#d3bdff", lamp: 0.8, act: "type" },
-};
-const PAINT = { claude: "#e07a4f", codex: "#2fae95", gemini: "#5a8df0", aider: "#86b049", opencode: "#dba52e", manager: "#9a7fe0",
-  "fake-coder": "#2fae95", "fake-writer": "#e07a4f", "fake-checker": "#5a8df0", you: "#ffc76b" };
-const SPARE = ["#cf6d9d", "#4fb0c6", "#a98a5c"];
-export const paintOf = (name) => PAINT[name] || SPARE[[...String(name)].reduce((n, c) => n + c.charCodeAt(0), 0) % SPARE.length];
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const FONT = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
 
-function box(w, h, d, material, x = 0, y = 0, z = 0, r = 0.04) {
-  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2, h / 2, d / 2)), material);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  return m;
-}
-function round(rt, rb, h, material, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, 32), material);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  return m;
-}
 function canvas(w, h, draw) {
   const c = document.createElement("canvas");
   c.width = w; c.height = h;
@@ -51,15 +25,27 @@ function canvas(w, h, draw) {
   t.anisotropy = 8;
   return t;
 }
+const BOARD = 712; // height of the whiteboard's picture; it is 1920 wide
 const glowing = (map) => new THREE.MeshBasicMaterial({ map, toneMapped: false });
 
+const draco = new DRACOLoader().setDecoderPath("https://unpkg.com/three@0.160.0/examples/jsm/libs/draco/gltf/");
+const load = (file) => new GLTFLoader().setDRACOLoader(draco).loadAsync(new URL(`models/${file}.glb`, import.meta.url).href);
+const WINDOW = { z: -1.4, y: 3.42 };
+
 export class Office {
-  constructor(host, labels) {
-    this.host = host; this.labels = labels;
-    this.people = new Map(); this.keys = new Set(); this.pace = 1;
-    this.onNear = () => {};
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    r.setPixelRatio(Math.min(devicePixelRatio, 2));
+  /** Loads the models, then builds the room. */
+  static async open(host, labels) {
+    const [things, room, light] = await Promise.all([load("things"), load("room"),
+      new THREE.TextureLoader().loadAsync(new URL("models/light.webp", import.meta.url).href)]);
+    return new Office(host, labels, things, room.scene, light);
+  }
+  constructor(host, labels, things, room, light) {
+    this.host = host; this.labels = labels; this.things = things;
+    this.people = new Map(); this.keys = new Set(); this.pace = 1; this.mixers = new Set(); this.paints = new Map();
+    this.onNear = this.onPick = () => {};
+    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.sharp = Math.min(devicePixelRatio, 2);
+    r.setPixelRatio(this.sharp);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -68,7 +54,7 @@ export class Office {
     const s = this.scene = new THREE.Scene();
     s.background = canvas(8, 512, (c, w, h) => {
       const g = c.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#16202e"); g.addColorStop(1, "#263240");
+      g.addColorStop(0, "#121a27"); g.addColorStop(1, "#263043");
       c.fillStyle = g; c.fillRect(0, 0, w, h);
     });
     s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
@@ -78,8 +64,7 @@ export class Office {
       minAzimuthAngle: -0.25, maxAzimuthAngle: 1.25 });
     this.floor = new Floor(-11.7, 11.7, -7.2, 6.6);
     this.fixed = [];
-    this.room();
-    this.lounge();
+    this.room(room, light);
     this.checker();
     this.manager = this.person("manager");
     this.manager.desk = this.desk("manager", 0, -4.5, 0);
@@ -87,163 +72,146 @@ export class Office {
     this.walkable();
     this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(s, this.camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.28, 0.5, 1));
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.26, 0.5, 1));
     this.composer.addPass(new OutputPass());
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
     this.input();
     this.clock = new THREE.Clock();
-    r.setAnimationLoop(() => this.frame());
+    this.run(true);
+  }
+  /** Draw, or rest while another view is on screen. */
+  run(on) { this.clock.getDelta(); this.renderer.setAnimationLoop(on ? () => this.frame() : null); }
+
+  // --- models ---------------------------------------------------------------
+  /** A copy of a modelled part. "paint" and "light" are the surfaces that take an agent's colour. */
+  take(name, { paint, light } = {}) {
+    const node = this.things.scene.getObjectByName(name);
+    if (!node) throw new Error(`no model called ${name}`);
+    const copy = clone(node);
+    if (!node.animations?.length && !/^(plant|machine)_/.test(name)) copy.position.set(0, 0, 0);
+    copy.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      o.material.envMapIntensity = 0.5;
+      if (o.material.name === "light" && light) o.material = light;
+      if (o.material.name === "paint" && paint) {
+        if (!this.paints.has(paint)) { const m = o.material.clone(); m.color.set(paint); this.paints.set(paint, m); }
+        o.material = this.paints.get(paint);
+      }
+    });
+    return copy;
+  }
+  /** Play the Blender animations whose names start with `prefix` on what is in `group`. */
+  animate(group, prefix) {
+    const mixer = new THREE.AnimationMixer(group);
+    const actions = this.things.animations.filter((c) => c.name.startsWith(prefix) && group.getObjectByName(c.name.slice(prefix.length + 1))).map((c) => mixer.clipAction(c));
+    this.mixers.add(mixer);
+    return { mixer, actions };
   }
 
   // --- the room -------------------------------------------------------------
-  room() {
+  room(room, light) {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight(0xc3d2ee, 0x5a4636, 0.75));
-    const key = new THREE.DirectionalLight(0xffe2bd, 1.25); // the soft light of the room itself
-    key.position.set(9, 16, 13);
+    s.add(new THREE.HemisphereLight(0xc3d2ee, 0x5a4538, 0.6));
+    const key = new THREE.DirectionalLight(0xffe2bd, 2.1);
+    key.position.set(5, 17, 11);
     key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
-    key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 6;
-    Object.assign(key.shadow.camera, { left: -17, right: 17, top: 14, bottom: -14, far: 50 });
-    const moon = new THREE.DirectionalLight(0x9dbcff, 2.6); // falls in through the window
-    moon.position.set(-22, 13, -3.4); moon.target.position.set(-5, 0, -0.6);
-    moon.castShadow = true;
-    moon.shadow.mapSize.set(2048, 2048);
-    moon.shadow.bias = -0.0004; moon.shadow.normalBias = 0.03;
-    Object.assign(moon.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, far: 50 });
-    s.add(key, moon, moon.target);
+    key.shadow.bias = -0.0004; key.shadow.normalBias = 0.03; key.shadow.radius = 7;
+    Object.assign(key.shadow.camera, { left: -15, right: 15, top: 12, bottom: -12, far: 40 });
+    const moon = new THREE.DirectionalLight(0x9dbcff, 1.5);
+    moon.position.set(-22, 13, -3.4);
+    s.add(key, moon);
 
-    const boards = canvas(1024, 1024, (c) => {
-      for (let y = 0; y < 16; y++) for (let x = -1; x < 4; x++) {
-        c.fillStyle = `hsl(${27 + ((x * 5 + y * 3) % 5)} ${25 + ((x * 7 + y * 13) % 6)}% ${46 + ((x * 11 + y * 5) % 8)}%)`;
-        c.fillRect(x * 340 + ((y * 170) % 340), y * 64, 338, 62.5);
-      }
+    // Everything that never moves carries its light with it, worked out in Blender. Only shadows of
+    // what does move and the lamps on the desks are added here.
+    light.flipY = false; light.channel = 1; light.colorSpace = THREE.SRGBColorSpace;
+    room.traverse((o) => {
+      if (!o.isMesh) return;
+      o.receiveShadow = true;
+      Object.assign(o.material, { lightMap: light, lightMapIntensity: 2 * Math.PI * 0.66, envMapIntensity: /plank|glass|steel|brass|bookred/.test(o.material.name) ? 0.4 : 0.12 });
+      baked(o.material);
     });
-    boards.wrapS = boards.wrapT = THREE.RepeatWrapping;
-    boards.repeat.set(0.21, 0.21);
-    const top = new THREE.Mesh(new THREE.ShapeGeometry(roundRect(24.4, 14.9, 0.5)), mat(0xffffff, { map: boards, roughness: 0.55 }));
-    top.rotation.x = -Math.PI / 2; top.position.set(0, 0.001, -0.35); top.receiveShadow = true;
-    s.add(top, box(24.4, 0.5, 14.9, mat(0x6b4a36), 0, -0.255, -0.35, 0.2));
-
-    const wall = mat(0x4c6b6e, { roughness: 0.95 }), trim = mat(0xf0e8d8), H = 6.6;
-    s.add(box(24.4, H, 0.3, wall, 0, H / 2, -7.65, 0.02), box(24.4, 0.3, 0.12, trim, 0, 0.15, -7.46, 0.02));
-    // left wall, with a real opening: the moonlight on the floor comes through it
-    const [a, b, low, high] = [-4.9, 1.3, 1.75, 5.5], x = -12.05;
-    s.add(box(0.3, H, a + 7.8, wall, x, H / 2, (a - 7.8) / 2, 0.02), box(0.3, H, 7.1 - b, wall, x, H / 2, (b + 7.1) / 2, 0.02),
-      box(0.3, low, b - a, wall, x, low / 2, (a + b) / 2, 0.02), box(0.3, H - high, b - a, wall, x, (H + high) / 2, (a + b) / 2, 0.02));
-    for (const z of [a, (a * 2 + b) / 3, (a + b * 2) / 3, b]) s.add(box(0.2, high - low, 0.11, trim, x, (low + high) / 2, z, 0.02));
-    for (const y of [low, high, 4.3]) s.add(box(0.2, 0.11, b - a + 0.1, trim, x, y, (a + b) / 2, 0.02));
-    s.add(box(0.55, 0.1, b - a + 0.5, trim, x + 0.28, low - 0.02, (a + b) / 2, 0.03));
-    const city = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 4.7), glowing(canvas(2048, 1024, drawCity)));
-    city.position.set(-12.9, 3.75, -2.3); city.rotation.y = Math.PI / 2;
+    s.add(room);
+    const city = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 4.8), glowing(canvas(2048, 1024, drawCity)));
+    city.position.set(-13, WINDOW.y, WINDOW.z); city.rotation.y = Math.PI / 2;
     s.add(city);
 
-    const rug = (w, d, color, px, pz) => {
-      const m = new THREE.Mesh(new THREE.ShapeGeometry(roundRect(w, d, 0.6)), mat(color, { roughness: 1 }));
-      m.rotation.x = -Math.PI / 2; m.position.set(px, 0.012, pz); m.receiveShadow = true; s.add(m);
-      const inner = new THREE.Mesh(new THREE.ShapeGeometry(roundRect(w - 0.5, d - 0.5, 0.45)), mat(new THREE.Color(color).offsetHSL(0, 0.02, 0.05), { roughness: 1 }));
-      inner.rotation.x = -Math.PI / 2; inner.position.set(px, 0.018, pz); inner.receiveShadow = true; s.add(inner);
-    };
-    this.rug = rug;
-    rug(6.2, 4, 0x8c4a3c, 0, -4.1);
-
-    this.boardTexture = canvas(1920, 800);
-    const board = new THREE.Mesh(new THREE.PlaneGeometry(10.8, 4.5), new THREE.MeshBasicMaterial({ map: this.boardTexture, color: 0xd6d6d6 }));
-    board.position.set(-0.45, 4.15, -7.4);
-    s.add(board, box(11.1, 4.8, 0.12, trim, -0.45, 4.15, -7.47, 0.06), box(10.2, 0.08, 0.26, trim, -0.45, 1.8, -7.33, 0.03));
+    this.boardTexture = canvas(1920, BOARD);
+    this.board = new THREE.Mesh(new THREE.PlaneGeometry(10.8, 4), new THREE.MeshBasicMaterial({ map: this.boardTexture, color: 0xdadada }));
+    this.board.position.set(-0.45, 3.98, -7.4);
+    s.add(this.board);
     this.drawBoard({ goal: "", tasks: [] });
 
-    // shelves and a door on the right
-    const oak = mat(0xa9784f), dark = mat(0x2d3542);
-    for (const y of [1.1, 2.3, 3.5]) {
-      s.add(box(2.5, 0.09, 0.5, oak, 7.15, y, -7.2, 0.02));
-      let n = y * 97; const rnd = () => (n = (n * 16807 + 11) % 2147483647) / 2147483647;
-      for (let bx = 6; bx < 7.9;) {
-        const w = 0.1 + rnd() * 0.09, h = 0.5 + rnd() * 0.3;
-        s.add(box(w, h, 0.34, mat([0xe07a4f, 0x2fae95, 0xf0e8d8, 0x5a8df0, 0xdba52e, 0x8c4a3c][Math.floor(rnd() * 6)]), bx + w / 2, y + 0.05 + h / 2, -7.2, 0.015));
-        bx += w + 0.02;
-      }
-    }
-    this.fixed.push([7.15, -7.2, 2.6, 0.6]);
-    s.add(box(1.9, 3.9, 0.16, trim, 10.1, 1.95, -7.48, 0.03), box(1.6, 3.7, 0.12, mat(0xb0593f), 10.1, 1.85, -7.42, 0.03),
-      round(0.07, 0.07, 0.1, mat(0xdba52e, { metalness: 0.7, roughness: 0.3 }), 9.5, 1.75, -7.32));
-    for (const [px, pz, k] of [[-11.1, -6.7, 1.15], [5.45, -6.8, 0.9], [11, 1.6, 1.2]]) { this.plant(px, pz, k); this.fixed.push([px, pz, 0.8, 0.8]); }
-  }
-
-  plant(x, z, k) {
-    const p = new THREE.Group();
-    p.add(round(0.4, 0.3, 0.66, mat(0xf0e8d8), 0, 0.33));
-    for (let i = 0; i < 13; i++) {
-      const a = i * 2.4, tall = 0.9 + (i % 4) * 0.22;
-      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 10), mat(i % 3 ? 0x4f9a63 : 0x2f7a55));
-      leaf.scale.set(0.24, tall, 0.07);
-      leaf.position.set(Math.cos(a) * 0.3, 0.75 + tall * 0.42, Math.sin(a) * 0.3);
-      leaf.rotation.set(Math.sin(a) * 0.55, -a, -Math.cos(a) * 0.55);
-      leaf.castShadow = true;
-      p.add(leaf);
-    }
-    p.position.set(x, 0, z); p.scale.setScalar(k);
-    this.scene.add(p);
-  }
-
-  lounge() {
-    const s = this.scene, cloth = mat(0xd9a441, { roughness: 1 }), oak = mat(0xa9784f), dark = mat(0x2d3542);
-    this.rug(4.2, 5.4, 0x2f5f63, -8.9, -1.9);
-    s.add(box(1.3, 0.42, 4.3, cloth, -10.55, 0.33, -1.9, 0.12), box(0.4, 1.15, 4.3, cloth, -11.15, 0.72, -1.9, 0.16),
-      box(1.3, 0.75, 0.36, cloth, -10.55, 0.5, -4.1, 0.14), box(1.3, 0.75, 0.36, cloth, -10.55, 0.5, 0.3, 0.14),
-      box(0.2, 0.5, 0.6, mat(0xb0593f), -10.88, 0.86, 0, 0.09));
-    s.add(round(0.6, 0.6, 0.08, oak, -8, 0.5, -1.9), round(0.07, 0.07, 0.5, dark, -8, 0.25, -1.9), round(0.36, 0.36, 0.04, dark, -8, 0.03, -1.9),
-      round(0.08, 0.07, 0.14, mat(0xe07a4f), -7.8, 0.61, -1.7), round(0.08, 0.07, 0.14, mat(0xf0e8d8), -8.2, 0.61, -2.05));
-    // coffee corner
-    s.add(box(2.6, 1.05, 0.8, mat(0xf0e8d8), -8, 0.52, -6.95, 0.05), box(2.75, 0.08, 0.92, oak, -8, 1.08, -6.93, 0.03),
-      box(0.62, 0.78, 0.5, mat(0xb0593f), -8.6, 1.5, -6.98, 0.08), box(0.46, 0.1, 0.36, dark, -8.6, 1.17, -6.75, 0.02));
-    for (const x of [-7.8, -7.5, -7.2]) s.add(round(0.09, 0.075, 0.17, mat(0xe9e0cf), x, 1.2, -6.9));
     // floor lamp
-    const lit = new THREE.MeshStandardMaterial({ color: 0xffe3b0, emissive: 0xffb861, emissiveIntensity: 1.1, side: THREE.DoubleSide });
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.46, 0.55, 32, 1, true), lit);
-    shade.position.set(-10.9, 3, 1.25);
-    const glow = new THREE.PointLight(0xffbd70, 13, 9, 1.7);
-    glow.position.set(-10.6, 2.8, 1.25);
-    s.add(round(0.03, 0.03, 2.8, dark, -10.9, 1.4, 1.25), round(0.28, 0.3, 0.06, dark, -10.9, 0.03, 1.25), shade, glow);
-    this.fixed.push([-10.7, -1.9, 1.5, 4.7], [-8, -1.9, 0.9, 0.9], [-8, -6.95, 2.7, 0.9], [-10.9, 1.25, 0.5, 0.5]);
-    this.rest = [-1.9, -3.1, -0.7].map((z) => ({ x: -10.4, z, face: Math.PI / 2, sit: 0.5, exit: { x: -9.4, z } }));
-    this.rest.push({ x: -7.6, z: -5.9, face: Math.PI }, { x: -6.4, z: -5.9, face: -2.2 }, { x: -6.4, z: -1.2, face: -1.4 });
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.42, 0.5, 36, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0xffe3b0, emissive: 0xffb861, emissiveIntensity: 1.15, side: THREE.DoubleSide }));
+    shade.position.set(-10.9, 2.75, -4.3);
+    const glow = new THREE.PointLight(0xffbd70, 5, 6, 1.7);
+    glow.position.set(-10.7, 2.5, -4.1);
+    s.add(shade, glow);
+    for (const [kind, x, z, k, spin] of [["fig", -11.2, -2.4, 1.15, 0], ["snake", 6.05, -6.9, 0.95, 0.4], ["monstera", 11.1, 1.6, 1.25, 1.1]]) {
+      const g = new THREE.Group();
+      g.add(this.take(`plant_${kind}`), this.take(`plant_${kind}_leaves`));
+      g.position.set(x, 0, z); g.rotation.y = spin; g.scale.setScalar(k);
+      s.add(g);
+      if (!calm) for (const a of this.animate(g, "sway").actions) { a.time = Math.random() * 5; a.play(); }
+      this.fixed.push([x, z, 0.8, 0.8]);
+    }
+    this.fixed.push([7.35, -7.25, 2.8, 0.5], [-8.6, -5.8, 5.1, 1.6], [-8.6, -3.1, 1.9, 1], [-11.3, -4.3, 0.5, 0.5], [-11.4, 3.6, 1.1, 2.9]);
+    this.rest = [-8.6, -10, -7.2].map((x) => ({ x, z: -5.24, face: 0.12, sit: 0.5, exit: { x, z: -4.4 } }));
+    this.rest.push({ x: -10.3, z: 3, face: -Math.PI / 2 }, { x: -10.3, z: 4.4, face: -Math.PI / 2 }, { x: -6.2, z: -2.6, face: -0.9 });
   }
 
   // the machine that runs the user's check: its light is the only thing that decides
   checker() {
-    const g = new THREE.Group(), dark = mat(0x2d3542), cream = mat(0xf0e8d8, { roughness: 0.45 });
-    this.checkTexture = canvas(320, 240);
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.735), glowing(this.checkTexture));
-    screen.position.set(0, 1.5, 0.43);
-    this.beacon = new THREE.MeshStandardMaterial({ color: 0x8a94a3, emissive: 0x8fc4ff, emissiveIntensity: 0.25, roughness: 0.3 });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.22, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), this.beacon);
-    dome.position.y = 2.2;
+    const g = this.machine = new THREE.Group();
+    this.checkTexture = canvas(512, 384);
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.765), glowing(this.checkTexture));
+    screen.position.set(0, 1.5, 0.452); // clear of the bezel behind it, which ends at 0.445
+    this.scan = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.03), new THREE.MeshBasicMaterial({ color: 0x8fc4ff, transparent: true, opacity: 0, toneMapped: false }));
+    this.scan.position.set(0, 1.5, 0.456);
+    this.beacon = new THREE.MeshStandardMaterial({ color: 0xaab6c8, emissive: 0x8fc4ff, emissiveIntensity: 0.25, roughness: 0.25, transparent: true, opacity: 0.86 });
+    this.paper = this.take("machine_paper"); this.paper.visible = false;
+    const dome = this.take("machine_dome");
+    dome.traverse((o) => { if (o.isMesh) o.material = this.beacon; });
     this.beam = new THREE.PointLight(0x8fc4ff, 0, 6, 1.6);
-    this.beam.position.set(0, 2.5, 0.6);
-    g.add(box(1.4, 2.1, 0.8, cream, 0, 1.1, 0, 0.1), box(1.12, 0.87, 0.06, dark, 0, 1.5, 0.4, 0.05), box(1, 0.09, 0.1, dark, 0, 0.72, 0.38, 0.03),
-      round(0.27, 0.27, 0.08, dark, 0, 2.18), dome, screen, this.beam);
-    g.position.set(3.6, 0, -5.3); g.rotation.y = -0.22;
+    this.beam.position.set(0, 2.6, 0.6);
+    g.add(this.take("machine"), dome, this.take("machine_roller"), this.take("machine_reflector"), this.paper, screen, this.scan, this.beam);
+    g.position.set(4.7, 0, -5.7); g.rotation.y = -0.2;
+    g.traverse((o) => { o.userData.check = true; });
     this.scene.add(g);
-    this.fixed.push([3.6, -5.3, 1.6, 1]);
-    this.check(null);
+    this.fixed.push([4.7, -5.7, 1.7, 1.2]);
+    this.turning = this.animate(g, "scan").actions;
+    this.check(null, null);
   }
-  check(entry) {
-    const key = entry ? `${entry.seq}` : "";
+  /** Shows the check that is running now (`task`), or else what the last one said (`entry`). */
+  check(entry, task) {
+    const key = task ? `run ${task}` : entry ? `${entry.seq}` : "";
     if (this.checked === key) return;
-    this.checked = key;
-    const ok = entry?.data?.ok, css = !entry ? "#8fc4ff" : ok ? "#86dba2" : "#ff8080", c = this.checkTexture.image.getContext("2d");
-    c.fillStyle = "#131a26"; c.fillRect(0, 0, 320, 240);
-    c.textAlign = "center"; c.fillStyle = css;
-    c.font = `600 40px ${FONT}`; c.fillText("Check", 160, entry ? 58 : 134);
-    if (entry) {
-      c.font = `700 62px ${FONT}`; c.fillText(ok ? "passes" : "fails", 160, 140);
-      c.fillStyle = "#a9b3bd"; c.font = `500 34px ${FONT}`; c.fillText(entry.task_id || (entry.text.includes("combined") ? "all together" : "at the start"), 160, 200);
+    this.checked = key; this.checking = !!task;
+    const ok = entry?.data?.ok, css = task || !entry ? "#8fc4ff" : ok ? "#86dba2" : "#ff8080", c = this.checkTexture.image.getContext("2d");
+    c.fillStyle = "#0f1622"; c.fillRect(0, 0, 512, 384);
+    c.textAlign = "center"; c.fillStyle = "#a9b3bd"; c.font = `600 46px ${FONT}`;
+    c.fillText(task ? "Running your check" : entry ? "Your check" : "Check machine", 256, 78);
+    c.fillStyle = css;
+    if (!task && entry) {
+      c.lineWidth = 26; c.lineCap = c.lineJoin = "round"; c.strokeStyle = css; c.beginPath();
+      if (ok) { c.moveTo(196, 180); c.lineTo(240, 222); c.lineTo(322, 134); } else { c.moveTo(212, 134); c.lineTo(300, 222); c.moveTo(300, 134); c.lineTo(212, 222); }
+      c.stroke();
+    }
+    c.font = `700 62px ${FONT}`;
+    c.fillText(task ? "on " + task : entry ? (ok ? "Passes" : "Fails") : "Ready", 256, task || !entry ? 215 : 302);
+    if (entry && !task) {
+      c.fillStyle = "#a9b3bd"; c.font = `500 36px ${FONT}`;
+      c.fillText(entry.task_id || (entry.text.includes("combined") ? "all work together" : "before any work"), 256, 354);
     }
     this.checkTexture.needsUpdate = true;
     this.beacon.emissive.set(css); this.beam.color.set(css);
-    this.flash = entry ? 1 : 0;
+    this.paper.visible = this.checking;
+    for (const a of this.turning) if (this.checking && !calm) a.reset().play(); else a.stop();
+    this.flash = entry && !task ? 1 : 0;
   }
 
   drawBoard(state) {
@@ -260,18 +228,20 @@ export class Office {
       }
       return out;
     };
-    c.fillStyle = "#f6f2e8"; c.fillRect(0, 0, W, 800);
+    c.fillStyle = "#f6f2e8"; c.fillRect(0, 0, W, BOARD);
     c.textAlign = "left"; c.fillStyle = "#25303f"; c.font = `700 52px ${FONT}`;
     c.fillText(cut(state.goal || "Waiting for a goal", W - 120), 60, 88);
     const cols = [["To do", ["open"], "#8b95a3"], ["Working", ["claimed", "sent_back"], "#e0a020"], ["Accepted", ["done"], "#36a562"], ["Needs you", ["failed", "skipped"], "#d85a5a"]];
+    this.cards = [];
     const size = Math.max(1, ...cols.map(([, kinds]) => state.tasks.filter((t) => kinds.includes(t.status)).length));
-    const step = Math.min(178, 590 / size), tall = step - 16, two = tall > 128;
+    const step = Math.min(178, (BOARD - 210) / size), tall = step - 16, two = tall > 128;
     cols.forEach(([name, kinds, ink], i) => {
       const x = 60 + i * 456, mine = state.tasks.filter((t) => kinds.includes(t.status));
       c.fillStyle = ink; c.beginPath(); c.arc(x + 12, 146, 11, 0, 7); c.fill();
       c.fillStyle = "#4b5666"; c.font = `600 38px ${FONT}`; c.fillText(name, x + 36, 159);
       mine.forEach((t, j) => {
         const y = 192 + j * step;
+        this.cards.push({ id: t.id, x, y, w: 428, h: tall });
         c.fillStyle = { sent_back: "#ffb48c", failed: "#ff9f9a", skipped: "#cfd3d8", done: "#9fdcb2", claimed: "#ffd061" }[t.status] || "#cfd5dd";
         c.beginPath(); c.roundRect(x, y, 428, tall, 14); c.fill();
         c.fillStyle = "#25303f"; c.font = `600 38px ${FONT}`;
@@ -288,36 +258,25 @@ export class Office {
 
   // --- desks and people -----------------------------------------------------
   desk(name, x, z, face) {
-    const g = new THREE.Group(), wood = mat(0xc08b5c, { roughness: 0.5 }), dark = mat(0x2d3542), paint = mat(paintOf(name)), wide = name === "manager" ? 3 : 2.5;
-    g.position.set(x, 0, z); g.rotation.y = face;
-    g.add(box(wide, 0.1, 1.15, wood, 0, 0.98, 0, 0.04));
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) g.add(box(0.09, 0.95, 0.09, dark, sx * (wide / 2 - 0.14), 0.47, sz * 0.45, 0.02));
-    g.add(box(wide - 0.5, 0.34, 0.05, paint, 0, 0.77, 0.45, 0.02));
-    // laptop, its back to the visitor, lighting the agent
-    const metal = mat(0xc9ced8, { metalness: 0.5, roughness: 0.35 });
+    const g = new THREE.Group(), color = paintOf(name), boss = name === "manager", wide = boss ? 3 : 2.5, side = wide / 2 - 0.3;
     const glow = new THREE.MeshStandardMaterial({ color: 0x556070, emissive: 0xffffff, emissiveIntensity: 0 });
-    const lid = box(0.86, 0.56, 0.04, metal, 0, 1.31, 0.2, 0.03), mark = new THREE.Mesh(new THREE.CircleGeometry(0.075, 24), glow);
-    lid.rotation.x = 0.22; mark.position.z = 0.025; lid.add(mark);
-    g.add(lid, box(0.86, 0.035, 0.54, metal, 0, 1.05, -0.1, 0.015));
-    // lamp with a bent arm, mug, papers
-    const shade = new THREE.MeshStandardMaterial({ color: paintOf(name), emissive: 0xffa53d, emissiveIntensity: 0, roughness: 0.5 });
-    const bulb = new THREE.MeshBasicMaterial({ color: 0x776a55, toneMapped: false }), side = wide / 2 - 0.3;
-    const hood = new THREE.Group(), cone = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.26, 28, 1, true), shade), dot = new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), bulb);
-    shade.side = THREE.DoubleSide; cone.castShadow = true; dot.position.y = -0.08;
-    hood.add(cone, dot); hood.position.set(side - 0.36, 1.86, 0.02); hood.rotation.z = -0.45;
-    const low = box(0.04, 0.5, 0.04, dark, side + 0.05, 1.27, 0.02, 0.01), up = box(0.04, 0.52, 0.04, dark, side - 0.11, 1.7, 0.02, 0.01);
-    low.rotation.z = -0.25; up.rotation.z = 0.85;
-    g.add(round(0.15, 0.17, 0.05, dark, side, 1.05, 0.02), low, up, hood);
-    g.add(round(0.075, 0.065, 0.16, paint, -side, 1.11, 0.12), box(0.42, 0.05, 0.55, mat(0xf6f2e8), -side + 0.42, 1.05, -0.1, 0.01));
+    const bulb = new THREE.MeshBasicMaterial({ color: 0x776a55, toneMapped: false });
+    const put = (part, px = 0, pz = 0, ry = 0, look = { paint: color }) => { const m = this.take(part, look); m.position.set(px, 0, pz); m.rotation.y = ry; g.add(m); return m; };
+    g.position.set(x, 0, z); g.rotation.y = face;
+    put(boss ? "desk_manager" : "desk");
+    put("laptop"); put("laptop_mark", 0, 0, 0, { light: glow });
+    const screen = put("laptop_screen");
+    screen.traverse((o) => { if (o.isMesh) o.material = glow; });
+    put("lamp", side, 0.05); put("lamp_bulb", side, 0.05, 0, { light: bulb });
+    const hood = put("lamp_shade", side, 0.05);
+    let shade;
+    hood.traverse((o) => { if (o.isMesh) { shade = o.material = o.material.clone(); Object.assign(shade, { side: THREE.DoubleSide }); shade.emissive.set(0xffa53d); shade.emissiveIntensity = 0; } });
+    put("mug", -side - 0.02, 0.3); put("papers", -side + 0.32, -0.12, 0.1);
+    if (this.people.size % 2 || boss) put("succulent", -side - 0.02, -0.3);
+    put("chair", 0, -1.06);
     const lamp = new THREE.PointLight(0xffb765, 0, 6, 1.6);
     lamp.position.set(side - 0.45, 1.75, 0);
     g.add(lamp);
-    // chair
-    const seat = new THREE.Group();
-    seat.add(round(0.3, 0.28, 0.1, paint, 0, 0.44), round(0.04, 0.04, 0.36, dark, 0, 0.24), round(0.27, 0.3, 0.05, dark, 0, 0.04),
-      box(0.46, 0.42, 0.08, paint, 0, 0.86, -0.36, 0.04), box(0.06, 0.4, 0.05, dark, 0, 0.6, -0.35, 0.02));
-    seat.position.z = -1;
-    g.add(seat);
     this.scene.add(g);
     const spot = (lx, lz) => ({ x: x + lx * Math.cos(face) + lz * Math.sin(face), z: z - lx * Math.sin(face) + lz * Math.cos(face) });
     const chair = spot(0, -1.1);
@@ -326,14 +285,15 @@ export class Office {
   }
 
   person(name) {
-    const robot = new Robot(paintOf(name));
+    const robot = new Robot(name, paintOf(name), (part, look) => this.take(part, look));
     robot.root.traverse((o) => { o.userData.who = name; });
     this.scene.add(robot.root);
     const tag = document.createElement("div"), word = document.createElement("span"), say = document.createElement("p"), title = document.createElement("b");
     tag.className = "tag"; tag.style.setProperty("--who", paintOf(name)); say.hidden = true; title.textContent = name;
-    tag.append(say, title, word);
+    const doing = document.createElement("small");
+    tag.append(say, title, word, doing);
     this.labels.append(tag);
-    const d = { name, robot, tag, word, say, sayUntil: 0, state: "", desk: null };
+    const d = { name, robot, tag, word, say, doing, sayUntil: 0, state: "", desk: null };
     this.people.set(name, d);
     this.set(d, "idle");
     return d;
@@ -396,11 +356,14 @@ export class Office {
       this.set(d, s.state);
       const place = d === this.manager ? d.desk.seat : this.place(d, s, state);
       d.red = s.state === "working" && was === "sent back" || (d.red && s.state === "working");
+      let doing = s.state === "working" && this.host.clientWidth > 700 ? (s.doing || s.title || "").split("\n")[0] : "";
+      if (doing.length > 38) doing = doing.slice(0, 37).trimEnd() + "…";
+      if (doing !== d.doing.textContent) { d.doing.textContent = doing; d.wide = 0; }
       if (jumped || calm) d.robot.put(place); else d.robot.send(place);
     }
     this.drawBoard(state);
-    this.check(state.check || null);
-    for (const e of fresh.slice(-4)) if (!["claim", "goal", "assign", "message", "check"].includes(e.kind)) this.say(e.actor, e);
+    this.check(state.check || null, state.desks.find((d) => d.state === "handing in")?.task || null);
+    for (const e of fresh.slice(-4)) if (!["claim", "goal", "assign", "message", "check", "step"].includes(e.kind)) this.say(e.actor, e);
   }
 
   say(name, e) {
@@ -440,14 +403,22 @@ export class Office {
     addEventListener("blur", () => this.keys.clear());
     const el = this.renderer.domElement, ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     let down = null;
+    const aim = (e) => { const r = el.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), this.camera); };
+    const under = (e) => { // what can be opened there: an agent, the check machine, or a card on the whiteboard
+      aim(e);
+      const hit = ray.intersectObjects([...[...this.people.values()].filter((d) => d !== this.you).map((d) => d.robot.root), this.machine, this.board])[0];
+      if (!hit) return null;
+      if (hit.object !== this.board) return hit.object.userData.who ? { agent: hit.object.userData.who } : { check: true };
+      const x = hit.uv.x * 1920, y = (1 - hit.uv.y) * BOARD, card = this.cards.find((c) => x > c.x && x < c.x + c.w && y > c.y && y < c.y + c.h);
+      return card ? { task: card.id } : null;
+    };
     el.addEventListener("pointerdown", (e) => { down = [e.clientX, e.clientY]; });
-    el.addEventListener("pointerup", (e) => { // a click, not a drag: walk there
-      if (!this.you || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
-      const r = el.getBoundingClientRect(), hit = new THREE.Vector3();
-      ray.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), this.camera);
-      const who = ray.intersectObjects([...this.people.values()].filter((d) => d !== this.you).map((d) => d.robot.root))[0]?.object.userData.who;
-      if (who) return this.visit(who);
-      if (!ray.ray.intersectPlane(ground, hit)) return;
+    el.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && !e.buttons) el.style.cursor = under(e) ? "pointer" : ""; });
+    el.addEventListener("pointerup", (e) => { // a click, not a drag
+      if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+      const what = under(e), hit = new THREE.Vector3();
+      if (what) { this.onPick(what); if (this.you && what.agent) this.visit(what.agent); return; }
+      if (!this.you || !ray.ray.intersectPlane(ground, hit)) return;
       const p = this.floor.path(this.you.robot, hit).at(-1);
       this.go({ ...p, face: Math.atan2(p.x - this.you.robot.x, p.z - this.you.robot.z) });
     });
@@ -503,12 +474,16 @@ export class Office {
   }
 
   // --- drawing --------------------------------------------------------------
+  sized() {
+    const w = this.host.clientWidth, h = this.host.clientHeight;
+    this.renderer.setSize(w, h);
+    this.composer?.setPixelRatio(this.sharp);
+    this.composer?.setSize(w, h);
+  }
   resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
-    this.renderer.setSize(w, h);
-    this.composer?.setPixelRatio(this.renderer.getPixelRatio());
-    this.composer?.setSize(w, h);
+    this.sized();
     this.camera.aspect = w / h;
     // stand back far enough for the whole room
     const half = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)), narrow = w < 700;
@@ -523,7 +498,16 @@ export class Office {
     const dt = Math.min(0.05, this.clock.getDelta());
     this.tick(dt);
     this.controls.update();
-    if (this.host.clientWidth < 700) this.renderer.render(this.scene, this.camera); else this.composer.render();
+    if (this.host.clientWidth < 700 || this.plain) this.renderer.render(this.scene, this.camera); else this.composer.render();
+    this.keepUp(dt);
+  }
+
+  /** Give up sharpness, then the glow, when this computer can't draw 40 pictures a second. */
+  keepUp(dt) {
+    this.slow = (this.slow || 0) * 0.98 + dt * 0.02; this.drawn = (this.drawn || 0) + 1;
+    if (this.drawn < 150 || this.slow < 1 / 40) return;
+    if (this.sharp > 1) { this.sharp = Math.max(1, this.sharp - 0.35); this.renderer.setPixelRatio(this.sharp); this.sized(); } else if (!this.plain) this.plain = true; else return;
+    this.drawn = this.slow = 0;
   }
 
   tick(dt) {
@@ -534,7 +518,8 @@ export class Office {
       r.travel(dt, mine ? 1.15 : this.pace, this.floor, robots);
       r.act = there ? d.look.act || "stand" : "stand";
       r.sheet.visible = !mine && !there && (d.look.at === "front" || d.state === "working");
-      r.sheet.material.color.set(d.red || d.state === "sent back" ? 0xffb092 : 0xfff6dc);
+      const red = d.red || d.state === "sent back";
+      if (red !== r.red) { r.red = red; r.sheet.traverse((o) => { if (o.isMesh && o.material.name.startsWith("paper")) { o.material = o.material.clone(); o.material.color.set(red ? 0xffb092 : 0xfff6dc); } }); }
       r.pose(dt, t, calm);
       if (d.desk) {
         const k = d.desk, on = d.look.lamp === 1 && !there ? 0.25 : d.look.lamp;
@@ -545,9 +530,14 @@ export class Office {
         k.glow.emissive.set(d.look.css); k.glow.emissiveIntensity = 0.15 + k.level;
       }
     }
-    this.flash = Math.max(0, (this.flash || 0) - dt / 3);
-    this.beacon.emissiveIntensity = 0.35 + (this.checked ? 0.5 : 0) + this.flash * (1.2 + Math.sin(t * 12) * 0.8);
-    this.beam.intensity = (this.checked ? 2 : 0) + this.flash * 26;
+    for (const m of this.mixers) m.update(dt);
+    // the lamp breathes while a check runs and swells once when it is over; it never flickers
+    this.flash = Math.max(0, (this.flash || 0) - dt / 2.4);
+    const swell = this.checking && !calm ? 0.5 + 0.5 * Math.sin(t * 3.2) : ease(this.flash);
+    this.beacon.emissiveIntensity = (this.checked ? 0.75 : 0.35) + swell * 1.5;
+    this.beam.intensity = (this.checked ? 2 : 0) + swell * 13;
+    this.scan.material.opacity = this.checking ? 0.75 : 0;
+    this.scan.position.y = 1.5 + Math.sin(t * 2.1) * 0.35;
     this.ring.material.opacity = Math.max(0, this.ring.material.opacity - dt * (this.you?.robot.walking ? 0.35 : 2));
     this.name(now);
   }
@@ -573,12 +563,18 @@ export class Office {
   }
 }
 
-function roundRect(w, d, r) {
-  const s = new THREE.Shape(), x = -w / 2, y = -d / 2;
-  s.moveTo(x + r, y); s.lineTo(x + w - r, y); s.quadraticCurveTo(x + w, y, x + w, y + r); s.lineTo(x + w, y + d - r);
-  s.quadraticCurveTo(x + w, y + d, x + w - r, y + d); s.lineTo(x + r, y + d); s.quadraticCurveTo(x, y + d, x, y + d - r);
-  s.lineTo(x, y + r); s.quadraticCurveTo(x, y, x + r, y);
-  return s;
+const ease = (u) => u * u * (3 - 2 * u);
+
+/** Lets a surface keep its baked light: moving things only darken it, and lamps on the desks add to it. */
+function baked(material) {
+  material.onBeforeCompile = (shader) => {
+    const chunk = THREE.ShaderChunk.lights_fragment_begin, at = chunk.indexOf("#if ( NUM_DIR_LIGHTS > 0 )"), end = chunk.indexOf("#if ( NUM_RECT_AREA_LIGHTS > 0 )");
+    const sun = chunk.slice(at, end).replace(/directLight\.color \*= \(([^?]*)\) \? getShadow\(/, "shade *= ($1) ? 0.5 + 0.5 * getShadow(").replace(/RE_Direct\([^;]*;/, "");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <lights_fragment_begin>", `float shade = 1.0;\n${chunk.slice(0, at)}${sun}${chunk.slice(end)}\nirradiance = vec3( 0.0 );`)
+      .replace("#include <lights_fragment_maps>", THREE.ShaderChunk.lights_fragment_maps.replace("iblIrradiance += getIBLIrradiance( geometryNormal );", ""))
+      .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= shade; reflectedLight.indirectSpecular *= shade;");
+  };
 }
 
 function drawCity(c, w, h) {

@@ -19,6 +19,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
+from typing import Callable
 
 # What a harness runs to post on the whiteboard. Which board, task and name come from the environment.
 NOTE_COMMAND = f"{sys.executable} -m noctis board note"
@@ -39,6 +40,23 @@ def short_error(log: str) -> str:
     lines = list(dict.fromkeys(l.strip() for l in log.splitlines() if l.strip()))[-12:]
     telling = [l for l in lines if re.match(r"(fatal|error)\b", l, re.IGNORECASE)]
     return "\n".join((telling or lines)[-3:])[-600:]
+
+
+def brief(text: str, most: int = 110) -> str:
+    text = " ".join(str(text).split())
+    return text if len(text) <= most else text[:most - 1].rstrip() + "…"
+
+
+def _file(path) -> str:
+    return os.path.basename(str(path or "").rstrip("/")) or "a file"
+
+
+def _shell(command) -> str:
+    """A step for a command, or nothing when the command only posts a note (the note itself shows up)."""
+    command = str(command or "")
+    inner = re.match(r"\S*sh -l?c (['\"])(.*)\1$", command, re.DOTALL)
+    command = inner.group(2) if inner else command
+    return "" if not command.strip() or "noctis board note" in command else f"running {brief(command, 90)}"
 
 
 def why_failed(text: str) -> str:
@@ -67,6 +85,8 @@ class Harness:
     extra_args: list[str] = field(default_factory=list)
     shared_dir: str | None = None  # the whiteboard's folder, for harnesses that sandbox their writes
     check: str | None = None  # the user's own check command, which the harness may run too
+    on_step: Callable[[str, str], None] | None = None  # told (where, what) for each step while it works
+    streams = False  # does the harness report its steps as it goes?
 
     def __post_init__(self):
         self._running: set[subprocess.Popen] = set()
@@ -82,6 +102,10 @@ class Harness:
 
     def parse(self, stdout: str) -> str:
         return stdout.strip()
+
+    def step(self, line: str) -> str:
+        """What one line of live output says the harness is doing, or nothing."""
+        return ""
 
     def error_in(self, stdout: str) -> str:
         """An error the harness reported on stdout rather than stderr."""
@@ -113,15 +137,42 @@ class Harness:
             except OSError as e:
                 return failed("missing", str(e))
             self._running.add(p)
+        tell = self.on_step if env else None  # planning and reviewing questions have no task to report on
+        where = (env or {}).get("NOCTIS_TASK_ID", "")
+        texts: list[list[str]] = [[], []]
+
+        def read(stream, into, live):
+            for line in stream:
+                into.append(line)
+                what = live and self.step(line)
+                if what:
+                    tell(where, what)
+
+        readers = [threading.Thread(target=read, args=(p.stdout, texts[0], tell and self.streams), daemon=True),
+                   threading.Thread(target=read, args=(p.stderr, texts[1], None), daemon=True)]
+        for r in readers:
+            r.start()
         try:
-            stdout, stderr = p.communicate(timeout=self.timeout)
-        except subprocess.TimeoutExpired:
-            _end(p)
-            p.communicate()
-            return failed("timeout", f"timed out after {self.timeout}s")
+            seen = _changed(cwd) if tell and not self.streams else {}
+            while any(r.is_alive() for r in readers) or p.poll() is None:
+                if time.time() - start > self.timeout:
+                    _end(p)
+                    return failed("timeout", f"timed out after {self.timeout}s")
+                for r in readers:
+                    r.join(1 if tell and not self.streams else 0.2)
+                if p.poll() is None and tell and not self.streams:  # it won't say, so watch its files
+                    now = _changed(cwd)
+                    for name in [n for n in now if now[n] != seen.get(n)]:
+                        tell(where, f"changed {name}")
+                    seen = now
+            stdout, stderr = "".join(texts[0]), "".join(texts[1])
         finally:
             with self._lock:
                 self._running.discard(p)
+            for r, stream in zip(readers, (p.stdout, p.stderr)):
+                r.join(2)
+                if not r.is_alive():
+                    stream.close()
         if self._stopped:
             return failed("stopped", "stopped by the user")
         reported = self.error_in(stdout)
@@ -142,6 +193,35 @@ class Harness:
             _end(p)
 
 
+def _changed(cwd: str) -> dict[str, float]:
+    """Files in this copy of the project that differ from the last commit, and when they were written."""
+    try:
+        out = subprocess.run(["git", "ls-files", "-mo", "--exclude-standard"], cwd=cwd, capture_output=True, text=True,
+                             errors="replace", stdin=subprocess.DEVNULL, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    found = {}
+    for name in out.stdout.splitlines()[:200] if out.returncode == 0 else []:
+        try:
+            found[name] = os.path.getmtime(os.path.join(cwd, name))
+        except OSError:
+            pass
+    return found
+
+
+def _events(stdout: str) -> list[dict]:
+    """The JSON objects in a harness's output, one per line."""
+    found = []
+    for line in stdout.splitlines():
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, dict):
+            found.append(data)
+    return found
+
+
 def _end(p: subprocess.Popen) -> None:
     try:
         if hasattr(os, "killpg"):
@@ -159,13 +239,15 @@ def _end(p: subprocess.Popen) -> None:
 class ClaudeCode(Harness):
     """Claude Code's non-interactive mode (`claude -p`), on the user's own sign-in."""
 
+    streams = True
+
     def __init__(self, **kw):
         super().__init__("claude", "claude",
                          ["code", "refactor", "debug", "tests", "review", "planning", "docs"], **kw)
         self.permission_mode = os.environ.get("NOCTIS_CLAUDE_PERMISSION_MODE", "acceptEdits")
 
     def _base(self, prompt):
-        return ["claude", "-p", prompt, "--output-format", "json"] + (["--model", self.model] if self.model else [])
+        return ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose"] + (["--model", self.model] if self.model else [])
 
     def command(self, prompt):
         # edits are allowed; of all shell commands, only posting a note and the user's check are
@@ -177,11 +259,29 @@ class ClaudeCode(Harness):
 
     @staticmethod
     def _reply(stdout) -> dict:
-        try:
-            data = json.loads(stdout)
-        except json.JSONDecodeError:
-            return {}
-        return data if isinstance(data, dict) else {}
+        return next((d for d in reversed(_events(stdout)) if "is_error" in d or d.get("type") == "result"), {})
+
+    def step(self, line):
+        if '"assistant"' not in line:
+            return ""
+        for d in _events(line):
+            parts = (d.get("message") or {}).get("content") if d.get("type") == "assistant" else None
+            for c in parts if isinstance(parts, list) else []:
+                if c.get("type") == "text" and str(c.get("text") or "").strip():
+                    return brief(c["text"])
+                if c.get("type") != "tool_use":
+                    continue
+                name, given = c.get("name"), c.get("input") or {}
+                if name == "Bash":
+                    return _shell(given.get("command"))
+                if name in ("Edit", "MultiEdit", "Write", "NotebookEdit"):
+                    return f"{'writing' if name == 'Write' else 'editing'} {_file(given.get('file_path') or given.get('notebook_path'))}"
+                if name == "Read":
+                    return f"reading {_file(given.get('file_path'))}"
+                if name in ("Grep", "Glob"):
+                    return f"searching for {brief(given.get('pattern', ''), 60)}"
+                return f"using {brief(name, 40)}"
+        return ""
 
     def parse(self, stdout):
         data = self._reply(stdout)
@@ -195,11 +295,13 @@ class ClaudeCode(Harness):
 
 
 class CodexCLI(Harness):
+    streams = True
+
     def __init__(self, **kw):
         super().__init__("codex", "codex", ["code", "scripts", "tests", "debug"], **kw)
 
     def _base(self, prompt, sandbox):
-        return ["codex", "exec", prompt, "--sandbox", sandbox, "--skip-git-repo-check", "--color", "never"] + \
+        return ["codex", "exec", prompt, "--sandbox", sandbox, "--skip-git-repo-check", "--json"] + \
                (["--model", self.model] if self.model else [])
 
     def command(self, prompt):
@@ -208,6 +310,30 @@ class CodexCLI(Harness):
 
     def ask_command(self, prompt):
         return self._base(prompt, "read-only") + self.extra_args
+
+    def parse(self, stdout):
+        said = [d["item"].get("text") for d in _events(stdout)
+                if d.get("type") == "item.completed" and (d.get("item") or {}).get("type") == "agent_message"]
+        return str(said[-1] or "").strip() if said else ""
+
+    def error_in(self, stdout):
+        for d in reversed(_events(stdout)):
+            if d.get("type") == "turn.completed":
+                return ""  # an error it got over by itself
+            if d.get("type") in ("turn.failed", "error"):
+                return str((d.get("error") or {}).get("message") or d.get("message") or "unknown error")
+        return ""
+
+    def step(self, line):
+        for d in _events(line):
+            item, begun = d.get("item") or {}, d.get("type") == "item.started"
+            if item.get("type") == "command_execution" and begun:
+                return _shell(item.get("command"))
+            if item.get("type") == "file_change" and not begun:
+                return "editing " + ", ".join(dict.fromkeys(_file(c.get("path")) for c in item.get("changes") or []))
+            if item.get("type") == "agent_message" and not begun:
+                return brief(item.get("text") or "")
+        return ""
 
 
 class GeminiCLI(Harness):
@@ -250,6 +376,8 @@ class OpenCode(Harness):
 class FakeHarness(Harness):
     """A stand-in harness (noctis/fake_harness.py) so demos and tests run on any machine."""
 
+    streams = True
+
     def __init__(self, name: str, skills: list[str], act: str = "review", delay: float = 0.3, **kw):
         super().__init__(name, sys.executable, skills, **kw)
         self.act, self.delay = act, delay
@@ -258,8 +386,42 @@ class FakeHarness(Harness):
         return [sys.executable, "-m", "noctis.fake_harness", "--name", self.name, "--act", self.act,
                 "--delay", str(self.delay), "--prompt", prompt]
 
+    def step(self, line):
+        return line[6:].strip() if line.startswith("step: ") else ""
+
+    def parse(self, stdout):
+        return "\n".join(l for l in stdout.splitlines() if not l.startswith("step: ")).strip()
+
 
 KNOWN = [ClaudeCode, CodexCLI, GeminiCLI, Aider, OpenCode]
+
+
+# How to connect each one: what to install and how to sign in. Noctis never sees the sign-in.
+CONNECT = {
+    "claude": {"label": "Claude Code", "install": "npm install -g @anthropic-ai/claude-code", "signin": "claude",
+               "how": "Start it once and sign in with your Claude account.", "docs": "https://code.claude.com/docs"},
+    "codex": {"label": "Codex CLI", "install": "npm install -g @openai/codex", "signin": "codex login",
+              "how": "Sign in with your ChatGPT account.", "docs": "https://github.com/openai/codex"},
+    "gemini": {"label": "Gemini CLI", "install": "npm install -g @google/gemini-cli", "signin": "gemini",
+               "how": "Start it once and pick a way to sign in.", "docs": "https://github.com/google-gemini/gemini-cli"},
+    "opencode": {"label": "OpenCode", "install": "npm install -g opencode-ai", "signin": "opencode auth login",
+                 "how": "Pick a provider and sign in to it.", "docs": "https://opencode.ai/docs"},
+    "aider": {"label": "Aider", "install": "uv tool install --python 3.12 aider-chat", "signin": "aider",
+              "how": "Aider asks for a model provider's key the first time. Give the key to Aider, not to Noctis.",
+              "docs": "https://aider.chat/docs"},
+}
+# What to do when an agent stopped in the middle of a run, by the reason Noctis noted.
+REMEDY = {
+    "limit": "It has used up its plan for now. Its tasks go to another agent until the limit resets.",
+    "signin": "Its sign-in was refused. Run the sign-in command, then start the run again.",
+    "model": "Your account can't use the model it is set to. Pick another with /model NAME=MODEL.",
+    "missing": "Its command could not be started. Install it again.",
+}
+
+
+def roster() -> list[dict]:
+    """Every agent Noctis can drive, whether it is installed here, and how to connect it."""
+    return [{"name": h.name, "skills": h.skills, "installed": h.available(), **CONNECT[h.name]} for h in (cls() for cls in KNOWN)]
 
 
 def detect(models: dict[str, str] | None = None) -> list[Harness]:

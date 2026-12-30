@@ -1,5 +1,9 @@
 {
   "buildCommand": "python3 -m noctis site --out public",
   "outputDirectory": "public",
+  "headers": [
+    { "source": "/install.(sh|ps1)", "headers": [{ "key": "Content-Type", "value": "text/plain; charset=utf-8" }] },
+    { "source": "/app/models/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
+  ],
   "functions": { "api/demo.py": { "maxDuration": 30, "includeFiles": "noctis/**" } }
 }

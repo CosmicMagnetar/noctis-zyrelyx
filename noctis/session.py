@@ -10,22 +10,28 @@ import difflib
 import json
 import os
 import re
-import secrets
 import subprocess
-import time
+import sys
 
-from .harnesses import detect
-from .term import Line, Screen, agent, clean, frame, paint
+from .app import new_board
+from .browse import Browser
+from .harnesses import detect, roster
+from .logo import banner, name
+from .term import Keys, Line, Screen, agent, clean, frame, paint
+from .view import load, snapshot
+from .workspace import merge_result
 
 HELP = [
     ("/check CMD", "command that must pass before work is accepted; /check off clears it"),
-    ("/agents NAMES", "use only these agents; /agents all uses every one"),
+    ("/tasks", "the last run's to-do list: click a task to see everything about it"),
+    ("/agents", "every agent, and how to connect the ones that aren't; /agents NAMES uses only those"),
     ("/brain NAME", "who plans and reviews: an agent, or rules (no model)"),
     ("/model NAME=MODEL", "give an agent a different model"),
     ("/demo", "see a run with scripted stand-ins, no AI used"),
     ("/diff", "what the last run changed"),
     ("/merge", "merge the last result into your branch"),
-    ("/office", "the 3D office: live during a run, or a replay of the last one"),
+    ("/office", "the last run in the app window; during a run, live"),
+    ("/app", "open the Noctis app on this project"),
     ("/help", "this list"),
     ("/quit", "leave (or Ctrl+D)"),
 ]
@@ -94,7 +100,9 @@ class Session:
         top = _git(self.cwd, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
         branch = _git(self.cwd, "branch", "--show-current").stdout.strip() if top else ""
         hint = suggest_check(self.cwd)
+        away = [a["label"] for a in roster() if not a["installed"]]
         out = [row("agents", team or "none found"),
+               *([row("", ", ".join(away), "not connected, /agents shows how", "dim")] if away else []),
                row("planner", self.brain, "" if self.brain != "rules" else "splits work by skill, no model"),
                row("check", self.check or "none yet", "" if self.check else f"/check {hint or 'CMD'} has work tested before it is accepted",
                    "green" if self.check else "yellow"),
@@ -104,13 +112,12 @@ class Session:
         return out
 
     def welcome(self) -> None:
-        moon = ["  ▄▟▀▘  ", " ▐█▌    ", "  ▀▜▄▖  "]
-        words: list[Line] = [[("NOCTIS", "bold")], [("One goal, all your coding agents.", "")], [("Nothing accepted until your own tests pass.", "dim")]]
-        head = [[(m, "yellow"), *w] for m, w in zip(moon, words)]
-        self.say([], *frame([[], *head, [], *self.settings(), []], min(self.screen.size[0] - 1, 104)))
+        wide = self.screen.size[0] - 1
+        head = banner([("One goal for all your coding agents.", "bold")], [("Nothing is accepted until your own tests pass.", "dim")])
+        self.say([], *[[("   ", ""), *l] for l in (head if wide >= 64 else name())], [], *frame(self.settings(), min(wide, 104)))
         if not self.found:
             self.tell("Install Claude Code, Codex, Gemini CLI, OpenCode or Aider to begin, or type /demo.", "yellow")
-        self.say([("    Type a goal, or /demo to see one. /help lists commands.", "dim")])
+        self.say([("    Type a goal, or /demo to see one.  /tasks  /agents  /office  /help", "dim")])
 
     def loop(self) -> int:
         self._completion()
@@ -174,8 +181,7 @@ class Session:
         self._start([*args, *(["--check", self.check] if self.check else [])], text)
 
     def _start(self, args: list[str], goal: str) -> None:
-        folder = os.path.join(os.path.expanduser("~"), ".noctis", "runs")  # not in the project, to leave it clean
-        board = os.path.join(folder, f"board-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}.json")
+        board = new_board()
         code, options = self.run([*args, "--board", board, "--", goal])
         if code == 2 or not os.path.exists(board):
             return
@@ -200,6 +206,8 @@ class Session:
 
     def do_agents(self, rest) -> None:
         names = rest.replace(",", " ").split()
+        if not names:
+            return self.browse("agents")
         unknown = [n for n in names if n not in self.found and n != "all"]
         if unknown:
             return self.tell(f"Not installed: {clean(', '.join(unknown))}. Found: {', '.join(self.found) or 'none'}.", "yellow")
@@ -208,6 +216,32 @@ class Session:
             if self.brain not in (*self.agents, "rules"):
                 self.brain = self.agents[0]
         self.status()
+
+    def do_tasks(self, _) -> None:
+        self.browse("tasks")
+
+    def browse(self, tab: str) -> None:
+        snap = snapshot(load(self.last["board"] if self.last else ""))
+        with Keys() as keys:
+            command = Browser(lambda: snap, tab, setup=True).show(self.screen, keys)
+        if command == "close":
+            return
+        self.say([("  $ ", "dim"), (command, "cyan")])
+        try:
+            if input("  Run this command now? [y/N] ").strip().lower() not in ("y", "yes"):
+                return
+        except EOFError:
+            return
+        subprocess.run(command, shell=True)
+        before, self.found = self.found, [h.name for h in detect()]
+        new = [n for n in self.found if n not in before]
+        self.agents += new
+        self.tell(f"{', '.join(new)} is connected." if new else "Done.", "green")
+
+    def do_app(self, _) -> None:
+        subprocess.Popen([sys.executable, "-m", "noctis", "app", "--idle", self.cwd], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+        self.tell("Opening the Noctis app.")
 
     def do_brain(self, rest) -> None:
         if rest and rest not in (*self.agents, "rules"):
@@ -239,17 +273,8 @@ class Session:
         last = self._result()
         if not last:
             return
-        if _git(last["cwd"], "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
-            return self.tell("You are in the middle of another merge. Finish that first.", "yellow")
-        p = _git(last["cwd"], "merge", "--no-edit", last["branch"])
-        if p.returncode == 0:
-            return self.tell("Merged into the demo's throwaway project." if last["demo"] else
-                             "Merged into your branch. To undo it: git reset --merge ORIG_HEAD", "green")
-        if _git(last["cwd"], "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0:
-            _git(last["cwd"], "merge", "--abort")
-            self.tell("It clashes with your branch, so nothing was merged. To sort it out by hand:", "yellow")
-            return self.tell(f"git merge {last['branch']}", "cyan")
-        self.tell(f"Not merged. {clean(p.stderr or p.stdout)}", "yellow")
+        ok, text = merge_result(last["cwd"], last["branch"])
+        self.tell("Merged into the demo's throwaway project." if ok and last["demo"] else clean(text), "green" if ok else "yellow")
 
     def do_office(self, _) -> None:
         if not self.last:

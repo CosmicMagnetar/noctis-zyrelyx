@@ -37,9 +37,10 @@ flowchart TD
 | `noctis/providers.py` | Optional API models for planning and review, under a token cap |
 | `noctis/view.py` | Board to desk states; rewinds a board to any point for replay |
 | `noctis/session.py` | The `noctis` prompt: goals and slash commands, all of them turned into `noctis run` |
-| `noctis/tui.py`, `noctis/term.py` | Live terminal view, and the small toolkit under it. Control codes in agents' text are removed |
-| `noctis/server.py`, `noctis/web/` | The app |
-| `noctis/site.py`, `api/demo.py` | The hosted demo |
+| `noctis/tui.py`, `noctis/browse.py`, `noctis/term.py` | Live to-do list, the full-screen list of tasks and agents, and the small toolkit under it. Control codes in agents' text are removed |
+| `noctis/app.py`, `noctis/server.py`, `noctis/web/` | The app. It starts `noctis run` as a separate process, so closing the window can't corrupt a run |
+| `models/build.py` | Makes every 3D model and bakes the room's light, in Blender |
+| `site/`, `noctis/site.py`, `api/demo.py` | The website, its installer and the hosted demo |
 
 ## State and memory
 
@@ -47,6 +48,9 @@ The whiteboard is one JSON file, written atomically after every change, so any p
 Harnesses post notes with `noctis board note`; those land in a side file that the manager takes in, so an agent never
 races the manager's writes. An agent's prompt is built from the board: the goal, its task, what the tasks it builds on
 delivered, your messages, and on a second try its last summary and the exact reason it was sent back.
+
+While an agent works, its adapter reads the events its command-line app prints and turns them into short steps ("editing
+export.py"). For the agents that print none, Noctis watches which files change in their worktree.
 
 Because the log is complete, the state at any moment can be worked out from it. That is how replay works: nothing extra is recorded.
 
@@ -78,7 +82,7 @@ Because the log is complete, the state at any moment can be worked out from it. 
 - **Sign-ins stay where they are.** Noctis starts the official apps and never reads or stores a token.
 - **An agent's text is data.** The reviewer is told to treat summaries and diffs as work to judge, and a persuasive summary
   doesn't help if the check fails.
-- **The app listens on this machine only**, refuses other host names, and accepts messages only as JSON, so another website can't post to it.
+- **The app listens on this machine only**, refuses other host names, and accepts requests only as JSON, so another website can't post to it.
 
 ## Why these choices
 

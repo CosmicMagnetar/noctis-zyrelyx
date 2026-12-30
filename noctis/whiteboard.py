@@ -36,7 +36,7 @@ class Entry:
     seq: int
     at: float
     actor: str
-    # goal, plan, assign, claim, note, message, result, check, review, sent_back,
+    # goal, plan, assign, claim, step, note, message, result, check, review, sent_back,
     # handoff, merge, throttle, final, error
     kind: str
     task_id: str | None

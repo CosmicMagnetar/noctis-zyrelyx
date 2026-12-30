@@ -31,6 +31,7 @@ from .workspace import GitError, SharedFolder
 PKG_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 MAX_TASKS = 8
+MAX_STEPS = 300  # live steps kept per task, so a long run can't bloat the whiteboard
 REPAIR = "fix"  # id of the task added when the pieces fail the check together
 
 PLAN_PROMPT = """You are the manager of a team of coding harnesses. Split the goal into
@@ -200,12 +201,24 @@ class Manager:
         self.stopped = False
         self.succeeded = False
         self._strict = True  # does a failing check send a task back?
+        self._steps, self._last_step, self._count = threading.Lock(), {}, {}
         self._accepting = threading.Lock()  # check and merge one task at a time
         board.harnesses = [{"name": h.name, "skills": h.skills, "model": h.model} for h in harnesses]
         for h in harnesses:
             h.check = check
+            h.on_step = lambda tid, what, name=h.name: self._step(name, tid, what)
             if board.path:
                 h.shared_dir = os.path.dirname(os.path.abspath(board.path))
+
+    def _step(self, name: str, task_id: str, what: str) -> None:
+        """Something an agent just did, as its own live output tells it."""
+        with self._steps:
+            before = self._last_step.get(name)
+            if before == (task_id, what) or self._count.get(task_id, 0) >= MAX_STEPS:
+                return
+            self._last_step[name] = (task_id, what)
+            self._count[task_id] = self._count.get(task_id, 0) + 1
+        self.board.post(name, "step", what, task_id)
 
     # step 1: plan
     def plan(self, goal: str) -> list[Task]:

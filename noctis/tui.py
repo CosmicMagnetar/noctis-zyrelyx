@@ -131,7 +131,7 @@ def result_lines(snap: dict, final: dict, width: int, seconds: float | None = No
 
 
 def panel_lines(snap: dict, width: int, now: float, started: float | None, stopping: bool = False) -> list[Line]:
-    """The live block: how far the run is, and one row per agent."""
+    """The live block: how far the run is, the to-do list, and what each agent is doing right now."""
     width = min(width - 1, WIDEST)
     spin = SPIN[int(now * 10) % len(SPIN)]
     tasks, entries = snap["tasks"], snap["entries"]
@@ -145,14 +145,18 @@ def panel_lines(snap: dict, width: int, now: float, started: float | None, stopp
     side = [f"CPU {snap['cpu']:.0f}%" if snap["cpu"] is not None else "", "one agent at a time" if snap["throttled"] else ""]
     if any(side):
         rows[0].append(("  " + ", ".join(filter(None, side)), "yellow" if snap["throttled"] else "dim"))
-    for d in snap["desks"] if tasks else []:
-        icon, word, style = LOOKS.get(d["state"], ("?", d["state"], ""))
-        busy, name = d["state"] in BUSY, clean(d["name"])
-        row: Line = [(f"{icon or spin} ", agent(name) if busy else style), (pad(name, 14), f"bold {agent(name)}" if busy else agent(name)), (pad(word, 15), style)]
-        if busy:
-            since = next((e["at"] for e in reversed(entries) if e["kind"] == "claim" and e["actor"] == d["name"]), now)
-            row += [(f"{clock(now - since):>5}  ", "dim"), (f"{d['task']} ", "dim"), (clean(d["title"]), "")]
-        rows.append(row)
+    from .browse import doing, task_state
+    for t in tasks:
+        icon, word, style, at = task_state(t, snap)
+        name = clean(t["assignee"])
+        since = f" {clock(now - at['since'])}" if at and at["since"] else ""
+        rows.append([(f"{icon or spin} ", f"bold {style}" if style != "dim" else "dim"), (pad(clean(t["title"]), max(16, min(46, width - 50))), "" if style == "dim" else "bold"),
+                     ("  ", ""), (pad(name, 14), f"bold {agent(name)}" if at else agent(name)), (word, style), (since, "dim")])
+        if at and doing(at):
+            rows.append([("  └ ", "dim"), (doing(at), "dim")])
+    out = [clean(d["name"]) for d in snap["desks"] if d["state"] == "out"]
+    if out:
+        rows += [[], [("✗ ", "red"), (" and ".join(out), "bold"), (" can't continue. ", "red"), ("Press Tab to see why and how to fix it.", "dim")]]
     return [[], *frame(rows, width, title)]
 
 
@@ -208,6 +212,9 @@ class LiveRun:
                 snap = snapshot(board.to_dict())
                 self.screen.update(live=self._live(snap, started))
                 typed = keys.read(0.08)
+                if "\t" in typed and not self.field.text and board.tasks and not self._waiting and not self._stopping:
+                    self._browse(keys, worker, board)
+                    continue
                 if "\x03" in typed and self._interrupt():
                     raise KeyboardInterrupt
                 for text in self.field.feed(typed.replace("\x03", "")):
@@ -217,6 +224,12 @@ class LiveRun:
         if self._stopping:
             raise KeyboardInterrupt
         return box["final"]
+
+    def _browse(self, keys: Keys, worker: threading.Thread, board: Whiteboard, tab: str = "tasks") -> None:
+        from .browse import Browser
+        self.screen.update(live=[])
+        Browser(lambda: snapshot(board.to_dict()), tab, send=lambda text, to: self.mgr.board.post("user", "message", text, to=to or None)
+                ).show(self.screen, keys, worker.is_alive)
 
     def _show_events(self, started: float) -> None:
         width = self.screen.size[0]
@@ -247,7 +260,7 @@ class LiveRun:
         if self._stopping:
             return out + [[], [("  Ending the agents. Ctrl+C again leaves at once.", "dim")]]
         if snap["tasks"]:
-            out += ask_lines(self.field, "Write to every agent, or @name", "They read it at their next task or try · /office opens the 3D room · Ctrl+C stops", size)
+            out += ask_lines(self.field, "Write to every agent, or @name", "Tab shows every task and agent · /office opens the 3D room · Ctrl+C stops", size)
         return out
 
     def _answer(self, yes: bool) -> None:

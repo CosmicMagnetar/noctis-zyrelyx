@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Noctis: one goal for all your coding agents</title>
+<meta name="description" content="Noctis splits one goal between Claude Code, Codex, Gemini CLI, OpenCode and Aider on your own computer, and accepts nothing until your own tests pass.">
+<meta name="theme-color" content="#0f151e">
+<meta property="og:title" content="Noctis: one goal for all your coding agents">
+<meta property="og:description" content="Runs the coding agents you already have as one team. Nothing is accepted until your own tests pass.">
+<meta property="og:image" content="https://noctis-zyrelyx.vercel.app/img/office.jpg">
+<meta property="og:type" content="website">
+<link rel="icon" href="/app/icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <a class="logo" href="/"><img src="/app/icon.svg" alt="" width="30" height="30">Noctis</a>
+  <nav aria-label="Main"><a href="#video">Video</a><a href="#run">A run</a><a href="#terminal">Terminal</a><a href="https://github.com/CosmicMagnetar/noctis-zyrelyx">GitHub</a></nav>
+  <a class="button" href="#install">Install</a>
+</header>
+<main id="main">
+
+<section class="hero">
+  <div class="wrap">
+    <h1>One goal for all your coding&nbsp;agents</h1>
+    <p class="lead">Noctis splits it between Claude Code, Codex, Gemini CLI, OpenCode and Aider, on your own computer. It accepts nothing until your own tests pass.</p>
+    <div class="get" data-install></div>
+    <p class="or">Installs the <code>noctis</code> command and the app. Or <a href="/app/">look around the office</a> first.</p>
+  </div>
+  <img class="crew" src="/img/crew.webp" width="2400" height="900" alt="Five robots, one for each coding agent, two of them waving" fetchpriority="high">
+</section>
+
+<section id="video" class="wrap">
+  <h2>See a run from goal to merge</h2>
+  <video controls preload="none" poster="/img/poster.jpg" width="1920" height="1080" src="/noctis.mp4"></video>
+</section>
+
+<section id="office">
+  <div class="wrap split">
+    <h2>Walk through the office while they work</h2>
+    <div><p>Every agent has a desk. You see what it is doing right now, down to the file it is editing. Walk up to one and tell it something, or click a card on the whiteboard to read the whole task.</p>
+      <a class="button big" href="/app/">Open the office</a></div>
+  </div>
+  <a class="shot wide" href="/app/"><img src="/img/office.jpg" width="2160" height="1290" loading="lazy" alt="The Noctis app: agents at their desks in a 3D office, with the to-do list beside it"></a>
+</section>
+
+<section id="run" class="wrap">
+  <h2>What happens to your goal</h2>
+  <ol class="steps">
+    <li><h3>You approve the plan</h3><p>One of your agents splits the goal into tasks. You can move a task to another agent before anything starts.</p>
+      <img src="/img/plan.jpg" width="1200" height="800" loading="lazy" alt="The plan with a Run plan button and an agent chosen for every task"></li>
+    <li><h3>Each task gets its own copy</h3><p>Agents work side by side in separate git worktrees. Your branch and your files stay as they are.</p>
+      <img src="/img/work.jpg" width="1200" height="800" loading="lazy" alt="Two agents working at the same time, with the step each one is on"></li>
+    <li><h3>Your tests decide</h3><p>Noctis runs your check itself. Work that fails goes back with the output. An agent that runs out of quota hands its task to another.</p>
+      <img src="/img/check.jpg" width="1200" height="800" loading="lazy" alt="A task that was sent back, with the failing test shown"></li>
+  </ol>
+</section>
+
+<section id="terminal">
+  <div class="wrap split">
+    <h2>Or never leave the terminal</h2>
+    <div><p>The same run, the same to-do list. Tab opens every task and agent, and you can click them. Agents you haven't connected show the two commands that do it.</p></div>
+  </div>
+  <div class="wrap pair"><img src="/img/terminal.jpg" width="1600" height="1130" loading="lazy" alt="Noctis in the terminal, with its logo, the connected agents and the project"><img src="/img/tasks.jpg" width="1600" height="1130" loading="lazy" alt="The task browser in the terminal: the to-do list and the history of one task"></div>
+</section>
+
+<section id="install" class="wrap">
+  <h2>Install it with one line</h2>
+  <div class="get" data-install></div>
+  <div class="after">
+    <div><h3>In the terminal</h3><p>Go to your project, type this, and give it a goal.</p><pre>cd your-project
+noctis</pre></div>
+    <div><h3>In the app</h3><p>Open Noctis from your apps, or type this.</p><pre>noctis app</pre></div>
+    <div><h3>What you need</h3><p>git, and at least one of the five agents, signed in. No Noctis account and no API key. <code>/demo</code> in the terminal works with no agent at all.</p></div>
+  </div>
+  <p class="small">The line runs <a href="/install.sh">this short script</a>. It fetches uv if you don't have it, then installs Noctis from GitHub. Tested on macOS; Linux and Windows are not tested yet.</p>
+</section>
+</main>
+<footer><div class="wrap"><span class="logo"><img src="/app/icon.svg" alt="" width="24" height="24">Noctis</span>
+  <span>Built for the Zyrelyx Global AI Hackathon, December 2026</span>
+  <a href="https://github.com/CosmicMagnetar/noctis-zyrelyx">Source</a><a href="https://github.com/CosmicMagnetar/noctis-zyrelyx/blob/main/REAL_RUNS.md">Log of real runs</a></div></footer>
+<template id="installer">
+  <div class="os" role="group" aria-label="Your computer"><button type="button" data-os="unix">macOS, Linux</button><button type="button" data-os="windows">Windows</button></div>
+  <div class="line"><code></code><button type="button" class="copy">Copy</button></div>
+</template>
+<script>
+const LINES = { unix: "curl -fsSL https://noctis-zyrelyx.vercel.app/install.sh | sh", windows: "irm https://noctis-zyrelyx.vercel.app/install.ps1 | iex" };
+const places = [...document.querySelectorAll("[data-install]")];
+for (const p of places) p.append(document.getElementById("installer").content.cloneNode(true));
+function choose(os) {
+  for (const p of places) {
+    p.querySelector("code").textContent = LINES[os];
+    for (const b of p.querySelectorAll("[data-os]")) b.setAttribute("aria-pressed", b.dataset.os === os);
+  }
+}
+choose(/Windows/.test(navigator.userAgent) ? "windows" : "unix");
+document.addEventListener("click", async (e) => {
+  const os = e.target.closest("[data-os]"), copy = e.target.closest(".copy");
+  if (os) choose(os.dataset.os);
+  if (!copy) return;
+  copy.textContent = await navigator.clipboard.writeText(copy.previousElementSibling.textContent).then(() => "Copied", () => "Select it");
+  setTimeout(() => { copy.textContent = "Copy"; }, 1800);
+});
+</script>
+</body>
+</html>

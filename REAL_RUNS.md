@@ -1,6 +1,6 @@
 # Real runs, December 30, 2026
 
-Six runs with real agents, in order, on a three-member Python project with one test. Each used Claude Code (Sonnet) as
+Seven runs with real agents, in order, on a three-member Python project with one test. Each used Claude Code (Sonnet) as
 planner and reviewer and `--check "python3 -m unittest -q"`. One Mac, one afternoon: enough to find faults, not to
 measure anything.
 
@@ -12,6 +12,7 @@ measure anything.
 | 4 | Claude Code, Codex, Gemini | 1 of 4 | 2:01 | The reviewer found a real fault that the tests missed (`--role ""` exported every member). Then it rejected the corrected code because Codex's *report* had a wrong line in it. **Fixed:** the reviewer judges the files. |
 | 5 | Claude Code, Codex, Gemini | 5 of 5 | 2:48 | See below. |
 | 6 | Claude Code, Codex | 3 of 3 | 1:33 | A smaller goal, given at the `noctis` prompt. Codex and Claude Code worked side by side, Claude Code reviewed and added a test, and `/merge` took the result. |
+| 7 | Claude Code, Codex | 3 of 3 | 2:19 | The goal of run 5, with live steps recorded. See below. |
 
 ## Run 5
 
@@ -23,6 +24,16 @@ Its whiteboard is [examples/real-run.json](examples/real-run.json), with local f
 3. Gemini CLI was to write the README. Google refused the account (error 403), so after one retry Claude Code took it over.
    Noctis now treats a 403 like being signed out and skips the retry.
 4. The combined result passed its check, with 16 tests. The project's own branch had not changed.
+
+## Run 7
+
+[examples/real-run-steps.json](examples/real-run-steps.json) is the first recording with every step the agents took, 44 of
+them. Temporary folder names are shortened and nothing else is changed.
+
+1. Codex built `export.py` and `stats.py` at the same time, in two worktrees.
+2. Claude Code read both, added tests, broke the code on purpose to see the tests fail, restored it and wrote the README.
+3. It reported its task as "partly done": it was not allowed to run the two scripts themselves, only the tests. The
+   README says so. The reviewer accepted the files, and all 13 tests passed on the combined result.
 
 ## Not tried
 

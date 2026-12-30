@@ -6,9 +6,9 @@ Paste each part into the matching box. The video link marked TODO needs filling 
 
 **Tagline:** One goal, all the coding agents you already have, and nothing accepted until your own tests pass.
 
-**Try it:** https://noctis-zyrelyx.vercel.app · https://github.com/CosmicMagnetar/noctis-zyrelyx · TODO video
+**Try it:** https://noctis-zyrelyx.vercel.app (video, one-line install) · https://noctis-zyrelyx.vercel.app/app/ (in the browser) · https://github.com/CosmicMagnetar/noctis-zyrelyx · TODO video
 
-**Built with:** Python (standard library only), git worktrees, three.js, Claude Code, Codex CLI, Vercel
+**Built with:** Python (standard library only), git worktrees, three.js, Blender, Claude Code, Codex CLI, Vercel
 
 ## Inspiration
 
@@ -26,16 +26,18 @@ You give Noctis one goal and the command that proves the work, such as `npm test
 4. When an agent hits a limit, is signed out or is badly set up, another one takes its task.
 5. Accepted work is merged into a separate branch and checked again as a whole. Your own branch is never touched.
 
-You work with it from one terminal prompt: approve the plan, watch each agent live, write to one while it works, then look
-at the change and merge it. A 3D office shows the same run: agents work at their desks, walk what they made to
-the manager and wait while the check runs. You can walk in, go up to an agent and tell it something. Any run can be replayed.
+One line installs it, as a terminal command and as an app. In both you approve the plan, follow a to-do list that shows
+what each agent is doing right now, write to one while it works, then look at the change and merge it. Agents you haven't
+connected show the commands that connect them. The app has a plain board and a 3D office, where agents work at their
+desks and walk what they made to the manager. You can walk in and go up to one. Any run can be replayed.
 
 ## How we built it
 
 Every part shares one whiteboard: a JSON file holding the tasks and an ordered log. Agents post notes to it from their own
 terminals. Agent prompts, both views and the replay are all built from that log. Adapters drive each official
-command-line app on the user's own sign-in; Noctis has no model and never sees a token. Planning and review can be done by
-rules, by one of the agents, or by an API model under a token cap. It is plain Python with no packages to install.
+command-line app on the user's own sign-in and read its progress as it works; Noctis has no model and never sees a token. Planning and review can be done by
+rules, by one of the agents, or by an API model under a token cap. It is plain Python with no packages to install. The 3D
+models are built by a Blender script in the repository.
 
 ## Challenges
 
@@ -53,7 +55,8 @@ Running real agents broke my assumptions quickly:
 In one unscripted run on December 30, Codex and Claude Code each built a tool at the same time, then reviewed each other's.
 Claude Code found a real fault in Codex's file that every test had passed: on Windows the CSV would have had a blank line
 after every row. Google refused Gemini's account, and Claude Code took over its README task. All five tasks were accepted
-in 2 minutes 48 seconds, with 16 tests passing on the combined result. That recording is what plays on the demo page.
+in 2 minutes 48 seconds, with 16 tests passing on the combined result. Both this recording and a later one,
+with every step the agents took, play on the demo page.
 
 ## What we learned
 

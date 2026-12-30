@@ -40,7 +40,7 @@ def run_demo() -> dict:
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):  # someone opened the address itself
-        self._send(405, {"error": "use the Run a demo now button on the front page"})
+        self._send(405, {"error": "use the Run a demo now button at /app/"})
 
     def do_POST(self):
         try:

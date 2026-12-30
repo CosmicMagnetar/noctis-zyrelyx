@@ -3,26 +3,46 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Noctis office</title>
+<title>Noctis</title>
 <meta name="description" content="Give one goal to the coding agents you already have. Noctis splits it, runs them side by side, and accepts nothing until your own tests pass.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2319232f'/%3E%3Cpath d='M21 20.5A9 9 0 0 1 12.200 7.500 9.200 9.200 0 1 0 24.500 19.800 9 9 0 0 1 21 20.500z' fill='%23ffc76b'/%3E%3C/svg%3E">
+<link rel="icon" href="icon.svg">
 <link rel="stylesheet" href="office.css">
 </head>
 <body>
-<main id="office" aria-label="3D office: agents work at their desks and carry what they made to the manager">
-  <div id="labels"></div>
-  <button id="join" type="button">Walk in</button>
-  <div id="talk" hidden>
-    <p id="help"></p>
-    <form id="chat" hidden>
-      <label for="chatText" id="chatTo"></label>
-      <input id="chatText" autocomplete="off" maxlength="1000">
-      <button>Say</button>
-      <small id="chatNote"></small>
-    </form>
+<header id="top">
+  <a id="logo" href="./"><img src="icon.svg" alt="" width="28" height="28"><b>Noctis</b></a>
+  <p id="goal"></p>
+  <div id="views" role="group" aria-label="View">
+    <button type="button" data-view="office">3D office</button><button type="button" data-view="board">Board</button>
   </div>
+  <button id="stop" type="button" hidden>Stop run</button>
+  <button id="new" class="main" type="button" hidden>New goal</button>
+  <a id="get" class="main" href="/#install" hidden>Get Noctis</a>
+</header>
+<main>
+  <div id="office" aria-label="3D office: agents work at their desks and carry what they made to the manager" hidden>
+    <div id="labels"></div>
+    <p id="loading">Opening the office…</p>
+    <button id="join" type="button">Walk in</button>
+    <div id="talk" hidden>
+      <p id="help"></p>
+      <form id="chat" hidden>
+        <label for="chatText" id="chatTo"></label>
+        <input id="chatText" autocomplete="off" maxlength="1000">
+        <button>Say</button>
+        <small id="chatNote"></small>
+      </form>
+    </div>
+  </div>
+  <div id="board" hidden>
+    <div id="team"></div>
+    <div id="columns"></div>
+  </div>
+  <section id="home" hidden></section>
+  <section id="ask" hidden aria-label="The plan"></section>
   <div id="transport" hidden>
     <p id="badge" hidden></p>
+    <div id="runs" hidden role="group" aria-label="Which run to watch"></div>
     <button id="play" type="button">Pause</button>
     <input id="seek" type="range" min="1" value="1" step="1" aria-label="Position in the run">
     <output id="when"></output>
@@ -30,32 +50,17 @@
   </div>
 </main>
 <aside>
-  <header>
-    <h1>Noctis</h1>
-    <p id="pitch" hidden>Give one goal to the coding agents you already have. Noctis splits it, runs them side by side,
-      and accepts nothing until your own tests pass. <a id="source" hidden>Source code</a></p>
-    <div id="runs" hidden role="group" aria-label="Which run to watch"></div>
-    <h2>Goal</h2>
-    <p id="goal">Waiting for a run…</p>
-    <div id="cpu" hidden><span id="cpuText"></span><i><b></b></i></div>
-  </header>
-  <section><h2>Tasks <span id="count"></span></h2><div id="bar" aria-hidden="true"></div><div id="tasks"></div></section>
-  <h2 class="loghead">Whiteboard</h2>
-  <div id="log" role="log" tabindex="0"></div>
-  <details id="connect" hidden>
-    <summary>Connect your own agents</summary>
-    <p>Noctis runs on your computer, with the agents you are signed in to.</p>
-    <ol>
-      <li><code>uv tool install git+https://github.com/CosmicMagnetar/noctis-zyrelyx</code><button type="button">Copy</button></li>
-      <li>Type <code>noctis</code> in your project and give it a goal.</li>
-      <li>Type <code>/office</code> while it works. This room opens with your agents in it, and what you say reaches them.</li>
-    </ol>
-  </details>
+  <nav id="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="tasks">Tasks <span id="count"></span></button>
+    <button type="button" role="tab" data-tab="agents">Agents</button>
+    <button type="button" role="tab" data-tab="log">Whiteboard</button>
+  </nav>
+  <div id="panel" role="tabpanel" tabindex="-1"></div>
   <form id="say" hidden>
     <select id="to" aria-label="Who the message is for"><option value="">everyone</option></select>
     <input id="msg" aria-label="Message" placeholder="Tell the agents something" autocomplete="off">
     <button>Post</button>
-    <small>Read when an agent starts its next task or try.</small>
+    <small id="sayNote">Read when an agent starts its next task or try.</small>
   </form>
 </aside>
 <script type="importmap">

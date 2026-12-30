@@ -23,11 +23,33 @@ AGENTS = {"claude": (173, 31), "codex": (36, 32), "gemini": (69, 34), "aider": (
 _MANY = "256" in os.environ.get("TERM", "") or bool(os.environ.get("COLORTERM") or os.environ.get("WT_SESSION"))
 
 
+_TRUE = os.environ.get("COLORTERM") in ("truecolor", "24bit") or bool(os.environ.get("WT_SESSION"))
+
+
 def _code(style: str) -> str:
+    if style[0] in "#_":  # "#rrggbb" for the letters, "_rrggbb" for what is behind them
+        r, g, b = (int(style[i:i + 2], 16) for i in (1, 3, 5))
+        layer = 38 if style[0] == "#" else 48
+        if _TRUE:
+            return f"{layer};2;{r};{g};{b}"
+        return f"{layer};5;{16 + 36 * round(r / 51) + 6 * round(g / 51) + round(b / 51)}" if _MANY else ""
     if style.startswith("@"):
         many, few = AGENTS.get(style[1:], (175, 35))
         return f"38;5;{many}" if _MANY else str(few)
     return str(CODES[style])
+
+
+def pixels(rows: list[str], colors: dict[str, str]) -> list[Line]:
+    """A small picture, two pixels to a character. `colors` gives "rrggbb" for each letter; others are see-through."""
+    out = []
+    for up, low in zip(rows[::2], rows[1::2]):
+        line = []
+        for a, b in zip(up, low):
+            a, b = colors.get(a), colors.get(b)
+            line.append((" ", "") if not (a or b) else ("▀", f"#{a} _{b}") if a and b and a != b else ("█", f"#{a}") if a and b else
+                        ("▀", f"#{a}") if a else ("▄", f"#{b}"))
+        out.append(line)
+    return out
 
 
 def agent(name: str) -> str:
@@ -88,7 +110,7 @@ def paint(line: Line, width: int, color: bool = True) -> str:
             break
         text = clip(text, left)
         left -= width_of(text)
-        codes = ";".join(map(_code, style.split()))
+        codes = ";".join(filter(None, map(_code, style.split())))
         out += f"\x1b[{codes}m{text}\x1b[0m" if color and codes else text
     return out
 
@@ -159,6 +181,30 @@ class Screen:
         self._live, self._size = live, (width, height)
 
 
+class FullScreen:
+    """Takes over the window and gives it back as it was. The mouse is only listened to in here,
+    so scrolling and selecting text work as usual everywhere else."""
+
+    def __init__(self, screen: Screen):
+        self.screen, self._drawn = screen, None
+
+    def __enter__(self):
+        self.screen.out.write("\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h")
+        return self
+
+    def __exit__(self, *exc):
+        self.screen.out.write("\x1b[?1006l\x1b[?1000l\x1b[?1049l")
+        self.screen.out.flush()
+
+    def draw(self, lines: list[Line]) -> None:
+        width, height = self.screen.size
+        rows = [paint(l, width, self.screen.color) for l in lines[:height]]
+        if (rows, width, height) != self._drawn:
+            self._drawn = (rows, width, height)
+            self.screen.out.write("\x1b[?2026h\x1b[H" + "\n".join(r + "\x1b[K" for r in rows) + "\x1b[J\x1b[?2026l")
+            self.screen.out.flush()
+
+
 class Keys:
     """Reads keys as they are pressed. Ctrl+C arrives as a key, so running checks aren't hit by it."""
 
@@ -179,7 +225,7 @@ class Keys:
             import termios
             termios.tcsetattr(self._fd, termios.TCSADRAIN, self._old)
 
-    def read(self, wait: float) -> str:
+    def read(self, wait: float, raw: bool = False) -> str:
         """What was typed within `wait` seconds, without arrow keys and the like."""
         if os.name == "nt":
             import msvcrt
@@ -188,7 +234,9 @@ class Keys:
                 while msvcrt.kbhit():
                     c = msvcrt.getwch()
                     if c in "\x00\xe0":
-                        msvcrt.getwch()  # second half of an arrow or function key
+                        second = msvcrt.getwch()  # an arrow or function key comes in two halves
+                        if raw:
+                            text += {"H": "\x1b[A", "P": "\x1b[B", "M": "\x1b[C", "K": "\x1b[D"}.get(second, "")
                     else:
                         text += "\x7f" if c == "\b" else c
                 time.sleep(0.02)
@@ -202,7 +250,30 @@ class Keys:
         data = os.read(self._fd, 4096)
         if not data:  # the terminal is gone
             return "\x03"
-        return _ESCAPES.sub("", re.sub(r"\x1bO.", "", self._decode(data)))
+        return data.decode("latin-1") if raw else _ESCAPES.sub("", re.sub(r"\x1bO.", "", self._decode(data)))
+
+    def events(self, wait: float) -> list[tuple]:
+        """Keys and mouse: ("text", "a"), ("key", "up"), ("click", column, row) and ("wheel", 1, column, row)."""
+        got = self.read(wait, raw=True)
+        out: list[tuple] = []
+        for m in re.finditer(r"\x1b\[<(\d+);(\d+);(\d+)([Mm])|\x1b[\[O]([A-Z])|\x1b\[(\d+)~|\x1b\[[0-?]*[ -/]*[@-~]|([\x1b\r\n\t\x03\x7f\b])|([^\x00-\x1f\x7f]+)", got):
+            if m[1]:
+                button, x, y = int(m[1]), int(m[2]) - 1, int(m[3]) - 1
+                if button in (64, 65):
+                    out.append(("wheel", 1 if button == 65 else -1, x, y))
+                elif button == 0 and m[4] == "M":
+                    out.append(("click", x, y))
+            elif m[5] or m[6]:
+                name = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end", "Z": "backtab"}.get(m[5]) or {"5": "pageup", "6": "pagedown"}.get(m[6])
+                if name:
+                    out.append(("key", name))
+            elif m[7]:
+                out.append(("key", {"\x1b": "esc", "\r": "enter", "\n": "enter", "\t": "tab", "\x03": "stop"}.get(m[7], "erase")))
+            elif m[8]:
+                text = m[8] if os.name == "nt" else self._decode(m[8].encode("latin-1"))
+                if text:
+                    out.append(("text", text))
+        return out
 
 
 class Field:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "noctis-zyrelyx"
-version = "0.1.0"
+version = "0.2.0"
 description = "Runs the coding agents you already have as one team, and accepts nothing until your own tests pass"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -17,4 +17,4 @@ noctis = "noctis.cli:main"
 packages = ["noctis"]
 
 [tool.setuptools.package-data]
-noctis = ["web/*"]
+noctis = ["web/*", "web/models/*"]

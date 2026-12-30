@@ -79,20 +79,28 @@ def main() -> int:
     repairing = "Repair the combined result" in title
     building = a.act == "code" and ("Build it" in title or repairing)
     first_try = first_try and not repairing
+    def step(text: str) -> None:  # real harnesses report their steps like this too, each in its own format
+        print(f"step: {text}", flush=True)
+
     note("reading the task" if first_try else "fixing what the check found")
+    step("reading the project's files")
     time.sleep(a.delay)
     if building:
+        step("writing members_csv.py")
         _write("members_csv.py", CODE.format(writer=BUGGY if first_try else FIXED))
+        step("writing test_members_csv.py")
         _write("test_members_csv.py", TEST)
         note("wrote members_csv.py and its tests")
         time.sleep(a.delay)
         print("Added members_to_csv() with two tests." if first_try else
               "Switched to csv.DictWriter so commas in names are quoted.")
     elif a.act == "docs":
+        step("writing EXPORT.md")
         _write("EXPORT.md", DOCS)
         time.sleep(a.delay)
         print("Wrote EXPORT.md with usage and the escaping rule.")
     else:
+        step("comparing the code with the docs")
         time.sleep(a.delay)
         print("Read the code and the docs together; they agree. No changes needed.")
     return 0

@@ -1,7 +1,6 @@
 // A small robot that sits, stands and walks. Its legs are solved from where the feet should be:
 // a foot on the ground moves back exactly as fast as the body moves forward, so it never slides.
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 
 const THIGH = 0.4, SHIN = 0.4, SOLE = 0.09, STAND = 0.86, CYCLE = 1.25; // CYCLE: ground covered by two steps
 const TAU = Math.PI * 2;
@@ -10,67 +9,37 @@ const ease = (u) => u * u * (3 - 2 * u);
 export const turn = (from, to) => { const d = (to - from) % TAU; return d > Math.PI ? d - TAU : d < -Math.PI ? d + TAU : d; };
 export const mat = (color, more) => new THREE.MeshStandardMaterial({ color, roughness: 0.65, envMapIntensity: 0.45, ...more });
 
-function part(geometry, material, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(geometry, material);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  return m;
-}
-const G = { // shared by every robot
-  chest: new RoundedBoxGeometry(0.62, 0.6, 0.44, 5, 0.17), band: new RoundedBoxGeometry(0.635, 0.17, 0.455, 4, 0.08),
-  hips: new RoundedBoxGeometry(0.44, 0.22, 0.34, 4, 0.1), pack: new RoundedBoxGeometry(0.38, 0.38, 0.16, 4, 0.07),
-  head: new RoundedBoxGeometry(0.78, 0.6, 0.6, 6, 0.24), face: new RoundedBoxGeometry(0.62, 0.38, 0.08, 5, 0.04),
-  ear: new THREE.CylinderGeometry(0.11, 0.11, 0.07, 24), stalk: new THREE.CylinderGeometry(0.015, 0.015, 0.16, 8),
-  bulb: new THREE.SphereGeometry(0.055, 16, 12), eye: new THREE.CapsuleGeometry(0.042, 0.075, 4, 12),
-  thigh: new THREE.CapsuleGeometry(0.095, THIGH - 0.1, 4, 14), shin: new THREE.CapsuleGeometry(0.085, SHIN - 0.12, 4, 14),
-  foot: new RoundedBoxGeometry(0.21, 0.12, 0.34, 4, 0.055), upper: new THREE.CapsuleGeometry(0.075, 0.2, 4, 12),
-  fore: new THREE.CapsuleGeometry(0.07, 0.18, 4, 12), hand: new THREE.SphereGeometry(0.095, 16, 12),
-  sheet: new THREE.BoxGeometry(0.4, 0.012, 0.52),
-};
+const CAST = { "fake-coder": "codex", "fake-writer": "claude", "fake-checker": "gemini" }; // stand-ins borrow a body
+const OWN = ["claude", "codex", "gemini", "opencode", "aider", "manager", "you"];
 
 export class Robot {
-  constructor(color) {
-    const shell = mat(0xf3ede1, { roughness: 0.42 }), joint = mat(0x3a4150), paint = mat(color, { roughness: 0.5 });
+  /** `take(name, look)` gives a copy of a part modelled in Blender, painted for this robot. */
+  constructor(name, color, take) {
+    const kind = OWN.includes(CAST[name] || name) ? CAST[name] || name : "spare";
     this.light = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
-    this.root = new THREE.Group();
-    this.body = new THREE.Group();
-    this.torso = new THREE.Group();
-    this.torso.add(part(G.chest, shell, 0, 0.38), part(G.band, paint, 0, 0.36), part(G.pack, paint, 0, 0.42, -0.26));
-    this.head = new THREE.Group();
+    const get = (part) => take(part, { paint: color, light: this.light });
+    this.root = new THREE.Group(); this.body = new THREE.Group(); this.torso = new THREE.Group(); this.head = new THREE.Group();
     this.head.position.y = 1.02;
-    this.head.add(part(G.head, shell), part(G.face, mat(0x151b28, { roughness: 0.18 }), 0, -0.01, 0.285));
-    for (const s of [-1, 1]) {
-      const ear = part(G.ear, paint, s * 0.4, 0, 0);
-      ear.rotation.z = Math.PI / 2;
-      this.head.add(ear);
-    }
-    this.eyes = [-0.13, 0.13].map((x) => { const e = new THREE.Mesh(G.eye, this.light); e.position.set(x, 0, 0.33); this.head.add(e); return e; });
-    const bulb = new THREE.Mesh(G.bulb, this.light);
-    bulb.position.y = 0.47;
-    this.head.add(part(G.stalk, joint, 0, 0.37), bulb);
-    this.torso.add(this.head);
+    this.head.add(get(`head_${kind}`));
+    const eye = new THREE.CapsuleGeometry(kind === "codex" ? 0.034 : 0.042, kind === "codex" ? 0.11 : 0.075, 4, 12);
+    this.eyes = [-0.13, 0.13].map((x) => { const e = new THREE.Mesh(eye, this.light); e.position.set(x, kind === "aider" ? -0.05 : 0, 0.335); this.head.add(e); return e; });
+    this.torso.add(get(`chest_${kind}`), this.head);
     this.arms = [-1, 1].map((s) => {
       const shoulder = new THREE.Group(), elbow = new THREE.Group();
-      shoulder.position.set(s * 0.37, 0.56, 0);
-      elbow.position.y = -0.29;
-      elbow.add(part(G.fore, shell, 0, -0.13), part(G.hand, paint, 0, -0.28));
-      shoulder.add(part(G.upper, paint, 0, -0.13), elbow);
+      shoulder.position.set(s * 0.37, 0.56, 0); elbow.position.y = -0.29;
+      elbow.add(get("fore"), get("hand"));
+      shoulder.add(get("upper"), elbow);
       this.torso.add(shoulder);
       return { shoulder, elbow, s };
     });
-    this.sheet = part(G.sheet, mat(0xfff6dc), 0, 0.3, 0.5);
-    this.sheet.rotation.x = 0.35;
-    this.sheet.visible = false;
+    this.sheet = get("sheet");
+    this.sheet.position.set(0, 0.3, 0.5); this.sheet.rotation.x = 0.35; this.sheet.visible = false;
     this.torso.add(this.sheet);
-    this.body.add(part(G.hips, joint, 0, 0.02), this.torso);
+    this.body.add(get("hips"), this.torso);
     this.legs = [-1, 1].map((s) => {
       const hip = new THREE.Group(), knee = new THREE.Group(), foot = new THREE.Group();
-      hip.position.set(s * 0.14, 0, 0);
-      knee.position.y = -THIGH;
-      foot.position.y = -SHIN;
-      foot.add(part(G.foot, paint, 0, -0.03, 0.06));
-      knee.add(part(G.shin, shell, 0, -SHIN / 2), foot);
-      hip.add(part(G.thigh, joint, 0, -THIGH / 2), knee);
+      hip.position.set(s * 0.14, 0, 0); knee.position.y = -THIGH; foot.position.y = -SHIN;
+      foot.add(get("foot")); knee.add(get("shin"), foot); hip.add(get("thigh"), knee);
       this.body.add(hip);
       return { hip, knee, foot };
     });
@@ -162,7 +131,7 @@ export class Robot {
       let z, lift = 0;
       if (ph < 0.5) z = CYCLE / 4 - ph * CYCLE; // on the ground
       else { const u = (ph - 0.5) * 2; z = CYCLE / 4 * (2 * ease(u) - 1); lift = Math.sin(u * Math.PI) * 0.15; }
-      z = lerp(z * w, 0.42, sit);
+      z = lerp(z * w, 0.44, sit);
       const y = SOLE + lift * w + hop - hipY, d = clamp(Math.hypot(z, y), 0.2, THIGH + SHIN - 0.002);
       const bend = Math.PI - Math.acos(clamp((THIGH ** 2 + SHIN ** 2 - d * d) / (2 * THIGH * SHIN), -1, 1));
       const lead = Math.atan2(z, -y) + Math.acos(clamp((THIGH ** 2 + d * d - SHIN ** 2) / (2 * THIGH * d), -1, 1));
@@ -173,7 +142,7 @@ export class Robot {
 
     const typing = this.act === "type" && sit > 0.9, carry = this.sheet.visible && !typing, cheer = hop > 0 || (this.act === "cheer" && !this.walking && sit < 0.1);
     const breathe = Math.sin(p * 1.6) * 0.012 * still, k = Math.min(1, dt * 9);
-    this.torso.rotation.set(w * 0.09 + (typing ? 0.1 : this.act === "off" ? 0.3 : 0), swing * 0.1 * w, 0);
+    this.torso.rotation.set(w * 0.09 + (typing ? 0.1 : this.act === "off" ? 0.3 : sit > 0.5 ? -0.12 * sit : 0), swing * 0.1 * w, 0);
     this.torso.position.y = breathe;
     this.torso.rotation.z = Math.sin(this.phase * TAU) * 0.035 * w;
     this.arms.forEach((a, i) => {

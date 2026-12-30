@@ -162,3 +162,22 @@ def open_workspace(cwd: str, run_id: str, shared: bool = False):
     if _git(cwd, "rev-parse", "-q", "--verify", "HEAD", ok=(0, 1, 128)).returncode:
         return SharedFolder(cwd)
     return GitWorkspace(cwd, run_id)
+
+
+def merge_result(cwd: str, branch: str) -> tuple[bool, str]:
+    """Merge a run's result into the user's branch, or leave everything as it was."""
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
+
+    def merging():
+        return git("rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+
+    if merging():
+        return False, "You are in the middle of another merge. Finish that first."
+    p = git("merge", "--no-edit", branch)
+    if p.returncode == 0:
+        return True, "Merged into your branch. To undo it: git reset --merge ORIG_HEAD"
+    if merging():
+        git("merge", "--abort")
+        return False, f"It clashes with your branch, so nothing was merged. To sort it out by hand: git merge {branch}"
+    return False, f"Not merged. {(p.stderr or p.stdout).strip()}"

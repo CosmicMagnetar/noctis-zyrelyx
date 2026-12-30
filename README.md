@@ -10,9 +10,9 @@ your own sign-in.
 
 Built for the Zyrelyx Global AI Hackathon. All code here was written in December 2026.
 
-**[Watch a real run or try the demo in your browser](https://noctis-zyrelyx.vercel.app)**
+**[Website and video](https://noctis-zyrelyx.vercel.app)** · **[Open the office in your browser](https://noctis-zyrelyx.vercel.app/app/)**
 
-![The office during a recorded real run: Codex carries its work to the manager](docs/office.jpg)
+![The app during a recorded real run: Codex and Claude Code at their desks, with the to-do list beside them](docs/office.jpg)
 
 ## What it does that a single agent doesn't
 
@@ -22,18 +22,28 @@ Built for the Zyrelyx Global AI Hackathon. All code here was written in December
   `noctis/<run>/result` branch, checked once more as a whole, and left for you to merge.
 - **It keeps going when an agent can't.** An agent that hits its usage limit, is signed out or has a broken setup is
   taken off the run, and its task goes to the next best one. A crash or a timeout gets one retry first.
-- **You can see it.** A live terminal view, and a 3D office where agents work at their desks and walk what they made to the manager.
-  You can walk in, go up to one and tell it something. Any run can be replayed.
+- **You can see it.** The to-do list shows what every agent is doing right now, down to the file it is editing. You get that
+  in the terminal, on a plain board, or in a 3D office you can walk through. Any run can be replayed.
 
 ## Try it in a minute
 
-Python 3.9 or newer and git. No other packages. Install it with [uv](https://docs.astral.sh/uv/):
+One line on macOS or Linux installs the `noctis` command and the app:
 
 ```bash
-uv tool install git+https://github.com/CosmicMagnetar/noctis-zyrelyx
+curl -fsSL https://noctis-zyrelyx.vercel.app/install.sh | sh
 ```
 
-Then type `noctis` in your project, and `/demo` at the prompt. The demo uses three scripted stand-ins, not AI models: one
+On Windows, in PowerShell (not tested yet):
+
+```powershell
+irm https://noctis-zyrelyx.vercel.app/install.ps1 | iex
+```
+
+Both are [short scripts](site/) that fetch [uv](https://docs.astral.sh/uv/) if you don't have it, then install this
+repository with it. By hand: `uv tool install git+https://github.com/CosmicMagnetar/noctis-zyrelyx`. Noctis needs git and
+Python 3.9 or newer, and no other packages.
+
+Then type `noctis` in your project, and `/demo` at the prompt, or open Noctis from your apps and choose "Try a demo without AI". The demo uses three scripted stand-ins, not AI models: one
 ships a bug on its first try and one is out of quota. Planning, worktrees, tests, sending back, handing over and merging
 are the real thing.
 
@@ -55,13 +65,21 @@ $ noctis
 
 Noctis finds your agents, shows the plan and waits. Press Enter to run it, type `t1=codex` to move a task, or type a note
 for every agent. While it works, a live panel shows who is doing what, and you can write to an agent (`@codex use tabs`).
-`/office` opens the 3D office
-with your agents in it. Ctrl+C ends the run cleanly. Afterwards `/diff` shows the change, `/merge` takes it and `/office` plays the run back.
+Tab opens every task and agent; click one, or use the arrow keys, to read its instructions, history and test output.
+`/agents` lists the agents you haven't connected, with the two commands that do it. `/office` opens the 3D office. Ctrl+C ends the run cleanly. Afterwards `/diff` shows the change, `/merge` takes it and `/office` plays the run back.
 `/help` lists the rest. Runs are kept in `~/.noctis/runs`, outside your project.
 
 ![The terminal during a demo run](docs/terminal.jpg)
 
-The same as one command, for scripts:
+### In the app
+
+`noctis app` opens the same thing in a window of its own: write the goal, pick the folder and the agents, approve the
+plan, watch, then look at the change and merge it. "3D office" and "Board" are two views of one run, so nobody has to use
+the 3D one. Click a card, an agent or the check machine to read more.
+
+### As one command
+
+For scripts:
 
 ```bash
 noctis run "Add a CSV export to the members page" --cwd ../club-site --check "npm test" --brain claude --ui
@@ -108,7 +126,9 @@ What those runs showed, including what went wrong, is in [REAL_RUNS.md](REAL_RUN
   installing first, put that in it (`--check "npm ci && npm test"`).
 - A folder that isn't a git repository has no isolation; there the harnesses share it and can overwrite each other.
 - Messages you post reach an agent at its next task or try, not in the middle of one.
-- The live terminal view has been used on macOS only. It has code for Windows that nobody has tried yet.
+- The terminal view, the app and the installer have been used on macOS only. There is code for Windows and Linux that nobody
+  has tried yet.
+- The 3D office loads three.js from unpkg, so it needs a connection. The board does not.
 - Real runs so far were on one small Python project on one Mac. There is no measurement yet of time or cost against a
   single agent, so none is claimed.
 
@@ -120,11 +140,19 @@ What those runs showed, including what went wrong, is in [REAL_RUNS.md](REAL_RUN
 python3 -m unittest discover
 ```
 
-The hosted demo is this same page: `python3 -m noctis site` builds it from the recorded runs in `examples/`, and
-`api/demo.py` runs the manager with the stand-ins. It takes no input and starts no model.
+`python3 -m noctis site` builds the website: the landing page in `site/`, and under `/app/` the same app playing the
+recorded runs in `examples/`. `api/demo.py` runs the manager with the stand-ins. It takes no input and starts no model.
+
+Every robot, plant and piece of furniture is made by a script, [models/build.py](models/build.py), which also bakes the
+room's light. With [Blender](https://www.blender.org) 4.2:
+
+```bash
+blender -b --factory-startup -P models/build.py
+```
 
 ## Credits
 
-[three.js](https://threejs.org) 0.160 (MIT), loaded from unpkg, draws the office. Everything else is Python's standard
+[three.js](https://threejs.org) 0.160 (MIT), loaded from unpkg, draws the office. The 3D models were made for this project
+in Blender. The website uses the fonts Schibsted Grotesk and JetBrains Mono (OFL). Everything else is Python's standard
 library and code written for this project, with Claude used as a coding assistant. Claude Code, Codex, Gemini CLI, Aider
 and OpenCode belong to their makers; Noctis runs them unmodified and is not affiliated with them.
