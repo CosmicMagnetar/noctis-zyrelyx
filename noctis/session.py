@@ -12,12 +12,10 @@ import os
 import re
 import secrets
 import subprocess
-import threading
 import time
-import webbrowser
 
 from .harnesses import detect
-from .term import Line, Screen, clean, paint
+from .term import Line, Screen, agent, clean, frame, paint
 
 HELP = [
     ("/check CMD", "command that must pass before work is accepted; /check off clears it"),
@@ -27,7 +25,7 @@ HELP = [
     ("/demo", "see a run with scripted stand-ins, no AI used"),
     ("/diff", "what the last run changed"),
     ("/merge", "merge the last result into your branch"),
-    ("/office", "open the last run in the 3D office"),
+    ("/office", "the 3D office: live during a run, or a replay of the last one"),
     ("/help", "this list"),
     ("/quit", "leave (or Ctrl+D)"),
 ]
@@ -75,7 +73,7 @@ class Session:
         self.found = [h.name for h in detect()]
         self.agents = list(self.found)
         self.brain = "claude" if "claude" in self.found else "rules"
-        self.check, self.models, self.last, self.office = "", {}, None, None
+        self.check, self.models, self.last = "", {}, None
 
     def say(self, *lines: Line) -> None:
         for l in lines:
@@ -86,25 +84,33 @@ class Session:
 
     # --- what the user sees -------------------------------------------------
     def status(self) -> None:
-        def row(name, value, extra=""):
-            return [(f"  {name:<10}", "dim"), (value, ""), (f"  {extra}" if extra else "", "dim")]
+        self.say(*[[("  ", ""), *l] for l in self.settings()])
+
+    def settings(self) -> list[Line]:
+        def row(name, value, extra="", style=""):
+            value = value if isinstance(value, list) else [(value, style)]
+            return [(f"{name:<9}", "dim"), *value, (f"  {extra}" if extra else "", "dim")]
+        team = [p for n in self.agents for p in (("● ", agent(n)), (n + "   ", f"bold {agent(n)}"))]
         top = _git(self.cwd, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
         branch = _git(self.cwd, "branch", "--show-current").stdout.strip() if top else ""
         hint = suggest_check(self.cwd)
-        self.say(row("agents", ", ".join(self.agents) or "none found"),
-                 row("planner", self.brain, "" if self.brain != "rules" else "splits work by skill, no model"),
-                 row("check", self.check or "none", "" if self.check else
-                     f"set one so work is tested: /check {hint or 'CMD'}"),
-                 row("folder", self.cwd.replace(os.path.expanduser("~"), "~", 1), f"on {branch}" if branch else ""))
+        out = [row("agents", team or "none found"),
+               row("planner", self.brain, "" if self.brain != "rules" else "splits work by skill, no model"),
+               row("check", self.check or "none yet", "" if self.check else f"/check {hint or 'CMD'} has work tested before it is accepted",
+                   "green" if self.check else "yellow"),
+               row("folder", self.cwd.replace(os.path.expanduser("~"), "~", 1), f"on {branch}" if branch else "")]
         if not top:
-            self.tell("No git commit here, so agents would share this folder and could overwrite each other.", "yellow")
+            out.append([("No git commit here, so agents would share this folder and could overwrite each other.", "yellow")])
+        return out
 
     def welcome(self) -> None:
-        self.say([], [("  ☾ Noctis", "bold"), ("  one goal, all your coding agents, checked by your own tests", "dim")], [])
-        self.status()
+        moon = ["  ▄▟▀▘  ", " ▐█▌    ", "  ▀▜▄▖  "]
+        words: list[Line] = [[("NOCTIS", "bold")], [("One goal, all your coding agents.", "")], [("Nothing accepted until your own tests pass.", "dim")]]
+        head = [[(m, "yellow"), *w] for m, w in zip(moon, words)]
+        self.say([], *frame([[], *head, [], *self.settings(), []], min(self.screen.size[0] - 1, 104)))
         if not self.found:
             self.tell("Install Claude Code, Codex, Gemini CLI, OpenCode or Aider to begin, or type /demo.", "yellow")
-        self.say([], [("  Type a goal. /help lists commands.", "dim")])
+        self.say([("    Type a goal, or /demo to see one. /help lists commands.", "dim")])
 
     def loop(self) -> int:
         self._completion()
@@ -248,12 +254,5 @@ class Session:
     def do_office(self, _) -> None:
         if not self.last:
             return self.tell("Nothing to show yet. Run a goal or /demo first.", "yellow")
-        from .server import serve
-        if self.office:
-            self.office.shutdown()
-            self.office.server_close()
-        self.office = serve(self.last["board"], port=0)
-        threading.Thread(target=self.office.serve_forever, daemon=True).start()
-        url = f"http://127.0.0.1:{self.office.server_address[1]}/?replay"
-        self.tell(f"Office: {url}")
-        webbrowser.open(url)
+        from .server import open_office
+        self.tell(f"Office: {open_office(self.last['board'], replay=True)}")

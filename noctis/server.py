@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .cpu import CpuMonitor
@@ -92,6 +93,19 @@ def make_handler(board_path: str, cpu: _Cpu | None, any_host: bool = False):
             pass
 
     return Handler
+
+
+_open: dict[str, ThreadingHTTPServer] = {}
+
+
+def open_office(board_path: str, replay: bool = False) -> str:
+    """Show a run in the browser, on a free port for as long as this program runs. Returns the address."""
+    if board_path not in _open:
+        _open[board_path] = serve(board_path, port=0)
+        threading.Thread(target=_open[board_path].serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{_open[board_path].server_address[1]}/{'?replay' if replay else ''}"
+    webbrowser.open(url)
+    return url
 
 
 def serve(board_path: str, host: str = "127.0.0.1", port: int = 8765, live_cpu: bool = True) -> ThreadingHTTPServer:

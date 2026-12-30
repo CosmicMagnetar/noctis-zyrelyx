@@ -114,6 +114,23 @@ class Terminal(unittest.TestCase):
         for text in ("x" * 50, "\u65e5\u672c\u8a9e" * 20):
             self.assertLessEqual(term.width_of(term.paint([(text, "bold")], 21, color=False)), 21)
 
+    def test_frames_are_straight_at_any_width(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = snapshot(load(_finished_board(tmp)))
+        final = next(e for e in snap["entries"] if e["kind"] == "final")
+        snap["tasks"][0]["title"] = "\u65e5\u672c\u8a9e " * 30
+        for width in (30, 52, 80, 200):
+            for lines in (plan_lines(snap["tasks"], width), panel_lines(snap, width, 0, 0), result_lines(snap, final, width, 5)):
+                framed = [term.width_of(term.plain(l)) for l in lines if l]
+                self.assertEqual(len(set(framed)), 1, (width, framed))
+                self.assertLess(framed[0], width)
+
+    def test_demo_is_always_labelled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            snap = snapshot(load(_finished_board(tmp)))
+        snap["demo"], snap["cpu"], snap["throttled"] = True, 90, True
+        self.assertIn("scripted stand-ins, not AI", "\n".join(term.plain(l) for l in panel_lines(snap, 80, 5, 0)))
+
     def test_field_edits(self):
         f = term.Field()
         self.assertEqual(f.feed("helo\x7flo there\x17you\r next"), ["hello you"])

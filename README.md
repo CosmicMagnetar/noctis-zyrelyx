@@ -12,6 +12,8 @@ Built for the Zyrelyx Global AI Hackathon. All code here was written in December
 
 **[Watch a real run or try the demo in your browser](https://noctis-zyrelyx.vercel.app)**
 
+![The office during a recorded real run: Codex carries its work to the manager](docs/office.jpg)
+
 ## What it does that a single agent doesn't
 
 - **It checks, instead of believing.** You name a command (`--check "npm test"`). Noctis runs it itself on every piece of
@@ -20,7 +22,8 @@ Built for the Zyrelyx Global AI Hackathon. All code here was written in December
   `noctis/<run>/result` branch, checked once more as a whole, and left for you to merge.
 - **It keeps going when an agent can't.** An agent that hits its usage limit, is signed out or has a broken setup is
   taken off the run, and its task goes to the next best one. A crash or a timeout gets one retry first.
-- **You can see it.** A 3D office where a desk lamp is on while that agent works, a terminal view, and a replay of any run.
+- **You can see it.** A live terminal view, and a 3D office where agents work at their desks and walk what they made to the manager.
+  You can walk in, go up to one and tell it something. Any run can be replayed.
 
 ## Try it in a minute
 
@@ -52,8 +55,11 @@ $ noctis
 
 Noctis finds your agents, shows the plan and waits. Press Enter to run it, type `t1=codex` to move a task, or type a note
 for every agent. While it works, a live panel shows who is doing what, and you can write to an agent (`@codex use tabs`).
-Ctrl+C ends the run cleanly. Afterwards `/diff` shows the change, `/merge` takes it and `/office` plays the run back.
+`/office` opens the 3D office
+with your agents in it. Ctrl+C ends the run cleanly. Afterwards `/diff` shows the change, `/merge` takes it and `/office` plays the run back.
 `/help` lists the rest. Runs are kept in `~/.noctis/runs`, outside your project.
+
+![The terminal during a demo run](docs/terminal.jpg)
 
 The same as one command, for scripts:
 

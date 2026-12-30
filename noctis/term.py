@@ -1,7 +1,7 @@
 """Small terminal toolkit: styled lines, a live block that repaints in place, and single-key input.
 
-Only the standard library, plain ANSI codes and the terminal's own 16 colours, so it follows the
-user's theme. Everything above the live block is ordinary output and stays in the scrollback.
+Only the standard library and plain ANSI codes. Text and states use the terminal's own colours, so they
+follow the user's theme; each agent has a colour of its own where the terminal has 256 of them. Everything above the live block is ordinary output and stays in the scrollback.
 """
 
 from __future__ import annotations
@@ -17,6 +17,22 @@ import unicodedata
 
 CODES = {"bold": 1, "dim": 2, "reverse": 7, "red": 31, "green": 32, "yellow": 33, "blue": 34,
          "magenta": 35, "cyan": 36}
+# the same colours the agents wear in the 3D office: (of 256, of 16)
+AGENTS = {"claude": (173, 31), "codex": (36, 32), "gemini": (69, 34), "aider": (107, 32), "opencode": (178, 33),
+          "manager": (141, 35), "fake-coder": (36, 32), "fake-writer": (173, 31), "fake-checker": (69, 34)}
+_MANY = "256" in os.environ.get("TERM", "") or bool(os.environ.get("COLORTERM") or os.environ.get("WT_SESSION"))
+
+
+def _code(style: str) -> str:
+    if style.startswith("@"):
+        many, few = AGENTS.get(style[1:], (175, 35))
+        return f"38;5;{many}" if _MANY else str(few)
+    return str(CODES[style])
+
+
+def agent(name: str) -> str:
+    """The style of an agent's name."""
+    return "@" + "".join(c for c in name if c.isalnum() or c in "-_")
 _ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)?|[@-Z\\-_])")
 
 Line = list  # of (text, "style style") pairs
@@ -72,9 +88,31 @@ def paint(line: Line, width: int, color: bool = True) -> str:
             break
         text = clip(text, left)
         left -= width_of(text)
-        codes = ";".join(str(CODES[s]) for s in style.split())
+        codes = ";".join(map(_code, style.split()))
         out += f"\x1b[{codes}m{text}\x1b[0m" if color and codes else text
     return out
+
+
+def fill(line: Line, width: int) -> Line:
+    """The line cut or padded to exactly `width`."""
+    out, left = [], width
+    for text, style in line:
+        text = clip(text, left)
+        left -= width_of(text)
+        out.append((text, style))
+        if left <= 0:
+            break
+    return out + [(" " * left, "")]
+
+
+def frame(lines: list[Line], width: int, title: Line = (), style: str = "dim") -> list[Line]:
+    """A rounded frame around `lines`, with a title in its top edge."""
+    inner, head = width - 6, [(" ", ""), *title, (" ", "")] if title else []
+    head = fill(head, min(sum(width_of(t) for t, _ in head), inner)) if head else []
+    rest = width - 5 - sum(width_of(t) for t, _ in head)
+    return [[("  ╭─", style), *head, ("─" * rest + "╮", style)],
+            *[[("  │ ", style), *fill(l, inner), (" │", style)] for l in lines],
+            [("  ╰" + "─" * (width - 4) + "╯", style)]]
 
 
 def interactive() -> bool:
@@ -193,8 +231,8 @@ class Field:
 
     def line(self, hint: str, width: int) -> Line:
         if not self.text:
-            return [("  › ", "bold"), (hint[:1], "reverse"), (hint[1:], "dim")]
+            return [("› ", "bold"), (hint[:1], "reverse"), (hint[1:], "dim")]
         text = self.text
-        while width_of(text) > max(8, width - 8):  # keep the end, where the typing happens, in view
+        while width_of(text) > max(8, width - 3):  # keep the end, where the typing happens, in view
             text = text[1:]
-        return [("  › ", "bold"), (text, ""), (" ", "reverse")]
+        return [("› ", "bold"), (text, ""), (" ", "reverse")]

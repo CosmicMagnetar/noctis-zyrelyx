@@ -27,7 +27,8 @@ You give Noctis one goal and the command that proves the work, such as `npm test
 5. Accepted work is merged into a separate branch and checked again as a whole. Your own branch is never touched.
 
 You work with it from one terminal prompt: approve the plan, watch each agent live, write to one while it works, then look
-at the change and merge it. A 3D office shows the same run, with a desk lamp on while that agent works, and can replay it.
+at the change and merge it. A 3D office shows the same run: agents work at their desks, walk what they made to
+the manager and wait while the check runs. You can walk in, go up to an agent and tell it something. Any run can be replayed.
 
 ## How we built it
 

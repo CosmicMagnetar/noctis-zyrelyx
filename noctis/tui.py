@@ -12,17 +12,18 @@ import re
 import threading
 import time
 
-from .term import Field, Keys, Line, Screen, clean, pad, wrap
+from .term import Field, Keys, Line, Screen, agent, clean, frame, pad, wrap
 from .view import load, snapshot
 from .whiteboard import Whiteboard
 
 SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+WIDEST = 104  # frames stop growing here, so lines stay readable
 BUSY = ("working", "handing in", "being checked", "sent back")
 LOOKS = {  # state of an agent -> icon, word, style
     "idle": ("○", "free", "dim"),
-    "working": ("", "working", "cyan"),
-    "handing in": ("", "handing in", "cyan"),
-    "being checked": ("", "being checked", "yellow"),
+    "working": ("", "working", "yellow"),
+    "handing in": ("", "handing in", "yellow"),
+    "being checked": ("", "being checked", "cyan"),
     "waiting": ("○", "free", "dim"),
     "sent back": ("", "trying again", "yellow"),
     "done": ("✓", "done", "green"),
@@ -38,112 +39,129 @@ def clock(seconds: float) -> str:
     return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
-def _row(icon: str, style: str, who: str, rest: Line) -> Line:
-    return [("  ", ""), (pad(icon, 2), style), (pad(who, 14), "bold"), *rest]
+def _row(icon: str, style: str, who: str, rest: Line, name: str = "bold") -> Line:
+    return [("  ", ""), (pad(icon, 2), style), (pad(who, 14), name), *rest]
 
 
-def _more(text: str, width: int, style: str, most: int = 4) -> list[Line]:
-    """Continuation lines, set in under the text of the row above."""
-    return [[(" " * 18, ""), (l, style)] for l in wrap(text, width - 20, most)]
+def _more(text: str, width: int, style: str, most: int = 4, bar: str = "dim") -> list[Line]:
+    """Continuation lines, set in under the text of the row above, along a bar."""
+    return [[(" " * 18, ""), ("▏", bar), (l, style)] for l in wrap(text, width - 21, most)]
 
 
 def event_lines(e: dict, width: int, titles: dict[str, str]) -> list[Line]:
     """One whiteboard entry as lines for the scrollback. Empty when the panel already says it."""
     kind, data, tid = e["kind"], e.get("data") or {}, e.get("task_id")
     who, text = clean(e["actor"]), clean(e["text"])
-    task = f"{tid} {clean(titles.get(tid, ''))}".strip() if tid else ""
+    mine, chip = f"bold {agent(who)}", (f"{tid} ", "dim") if tid else ("", "")
+    title = clean(titles.get(tid, "")) if tid else ""
     took = f"  {clock(data['seconds'])}" if data.get("seconds", 0) >= 1 else ""
     if kind == "claim":
-        return [_row("▸", "cyan", who, [("again: " if data.get("round") else "", "yellow"), (task, "")])]
+        return [_row("▸", agent(who), who, [("tries again: " if data.get("round") else "", "yellow"), chip, (title, "bold")], mine)]
     if kind == "note":
-        return [_row("·", "dim", who, [(text, "dim")])]
+        return [_row("", "", who, [(text, "dim")], agent(who))]
     if kind == "message":
-        return [_row("›", "bold", "you", [(f"to {clean(data.get('to') or 'everyone')}: ", "dim"), (text, "")])]
+        return [_row("›", "yellow", "you", [(f"to {clean(data.get('to') or 'everyone')}: ", "dim"), (text, "")], "bold yellow")]
     if kind == "result":
         if data.get("ok") is False:
-            return [_row("✗", "red", who, [(f"stopped on {tid}{took}", "red")]), *_more(text, width, "dim")]
+            return [_row("✗", "red", who, [("stopped on ", "red"), chip, (took, "dim")], mine), *_more(text, width, "dim", bar="red")]
         files = ", ".join(map(clean, data.get("files") or []))
-        return [_row("↑", "cyan", who, [(f"handed in {tid}{took}", ""), (f"  {files}" if files else "", "dim")])]
+        return [_row("↑", agent(who), who, [("hands in ", ""), chip, (files or "no file changes", "" if files else "dim"), (took, "dim")], mine)]
     if kind == "check":
         ok = data.get("ok")
-        rows = [_row("✓" if ok else "✗", "green" if ok else "red", "check",
-                     [(text, "" if ok else "red"), (f"  {tid}" if tid else "", ""), (took, "dim")])]
-        tail = [] if ok else [l for l in str(data.get("tail", "")).splitlines() if re.search(r"\w", l)][-5:]
-        return rows + [[(" " * 18, ""), (clean(l), "dim")] for l in tail]
+        color = "green" if ok else "red"
+        rows = [_row("✓" if ok else "✗", f"bold {color}", "check", [chip, (text, "" if ok else "red"), (took, "dim")], f"bold {color}")]
+        tail = [] if ok else [l for l in str(data.get("tail", "")).splitlines()
+                              if re.search(r"\w", l) and not l.lstrip().startswith("File ")][-4:]
+        return rows + [[(" " * 18, ""), ("▏", "red"), (clean(l), "dim")] for l in tail]
     if kind == "review":  # a "revise" is followed by a sent_back entry with the same words
-        return [_row("✓", "green", "review", [(f"{tid} ", ""), (text, "dim")])] if data.get("verdict") == "accept" \
+        return [_row("✓", "green", "review", [chip, (text, "dim")])] if data.get("verdict") == "accept" \
             and text != "Finished with output." else []
     if kind == "merge":
-        return [_row("✓", "green", "accepted", [(task, "")])]
+        return [_row("✓", "bold green", "accepted", [chip, (title, "bold")], "bold green")]
     if kind == "sent_back":
-        return [_row("↺", "yellow", "sent back", [(task, "yellow")]), *_more(e["text"].split("\n")[0], width, "dim", 3)]
+        return [_row("↺", "bold yellow", "sent back", [chip, (title, "bold")], "bold yellow"),
+                *_more(e["text"].split("\n")[0], width, "dim", 3, "yellow")]
     if kind == "handoff":
-        return [_row("⇄", "yellow", "handed over", [(f"{tid} ", ""), (text, "yellow")])]
+        return [_row("⇄", "bold yellow", "handed over", [chip, (text, "")], "bold yellow")]
     if kind == "error":
         first, *rest = wrap(text, width - 20) or [""]
-        return [_row("✗", "red", task and tid or who, [(first, "red")]), *[[(" " * 18, ""), (l, "red")] for l in rest]]
+        return [_row("✗", "bold red", tid or who, [(first, "red")], "bold red"), *[[(" " * 18, ""), (l, "red")] for l in rest]]
     if kind in ("throttle", "assign"):
-        return [_row("·", "dim", who, [(f"{tid} " if tid else "", ""), (text, "dim")])]
+        return [_row("", "", who, [chip, (text, "dim")], agent(who))]
     return []  # goal, plan and final have views of their own
 
 
 def plan_lines(tasks: list[dict], width: int) -> list[Line]:
-    out: list[Line] = [[], [("  Plan", "bold")]]
+    width, rows = min(width - 1, WIDEST), []
     for t in tasks:
+        name = clean(t["assignee"])
         after = f"  after {', '.join(t['needs'])}" if t.get("needs") else ""
-        out.append([("  ", ""), (pad(t["id"], 5), "dim"), (pad(clean(t["assignee"]), 14), "cyan"),
-                    (clean(t["title"]), "bold"), (after, "dim")])
-        out += [[(" " * 21, ""), (l, "dim")] for l in wrap(t.get("instructions", ""), width - 23, 2)]
-    return out + [[]]
+        rows.append([(pad(t["id"], 4), "dim"), ("● ", agent(name)), (pad(name, 13), f"bold {agent(name)}"), (clean(t["title"]), "bold"), (after, "yellow")])
+        rows += [[(" " * 19, ""), (l, "dim")] for l in wrap(t.get("instructions", ""), width - 27, 2)]
+    return [[], *frame(rows, width, [("Plan", "bold"), (f" {len(tasks)} {'task' if len(tasks) == 1 else 'tasks'}", "dim")]), []]
+
+
+def _bar(tasks: list[dict], width: int) -> Line:
+    """One piece per task, in the colour of how it stands."""
+    style = {"done": "green", "claimed": "yellow", "sent_back": "yellow", "failed": "red", "skipped": "red"}
+    each = max(2, min(12, width // max(1, len(tasks)) - 1))
+    return [piece for t in tasks for piece in (("━" * each, style.get(t["status"], "dim")), (" ", ""))]
 
 
 def result_lines(snap: dict, final: dict, width: int, seconds: float | None = None) -> list[Line]:
-    ok, tasks = final["data"].get("ok"), snap["tasks"]
+    ok, tasks, width = final["data"].get("ok"), snap["tasks"], min(width - 1, WIDEST)
     done = sum(t["status"] == "done" for t in tasks)
-    out: list[Line] = [[], [("  ✓ " if ok else "  ! ", "bold green" if ok else "bold yellow"),
-                            (f"{done} of {len(tasks)} tasks accepted", "bold"),
-                            (f"  in {clock(seconds)}" if seconds else "", "dim")]]
+    rows: list[Line] = []
     for t in tasks:
         icon, word, style = TASK_LOOKS.get(t["status"], ("–", t["status"], "dim"))
-        files = ", ".join(map(clean, t.get("files") or []))
-        out.append([("    ", ""), (f"{icon} ", style), (pad(t["id"], 5), "dim"), (pad(clean(t["assignee"]), 14), ""),
-                    (clean(t["title"]), ""), (f"  {word}" if t["status"] != "done" else "", style),
-                    (f"  {files}" if files else "", "dim")])
+        files, name = ", ".join(map(clean, t.get("files") or [])), clean(t["assignee"])
+        rows.append([(f"{icon} ", f"bold {style}"), (pad(t["id"], 4), "dim"), (pad(name, 14), agent(name)), (clean(t["title"]), "bold"),
+                     (f"  {word}" if t["status"] != "done" else "", style)])
+        if files:
+            rows.append([(" " * 20, ""), (files, "dim")])
     last = next((e for e in reversed(snap["entries"]) if e["kind"] == "check"), None)
     if last:
         good = last["data"].get("ok")
-        out.append([("    ", ""), ("✓ " if good else "✗ ", "green" if good else "red"), (clean(last["text"]), "")])
+        rows += [[], [("✓ " if good else "✗ ", "bold green" if good else "bold red"), (clean(last["text"]), "")]]
     if final["data"].get("branch"):
-        out.append([("    ", ""), ("Your branch is unchanged. Result: ", ""), (clean(final["data"]["branch"]), "cyan")])
-    return out + [[]]
+        rows += [[] if not last else None, [("  Your branch is unchanged. The result is on ", "dim"), (clean(final["data"]["branch"]), "")]]
+    color = "green" if ok else "yellow"
+    title = [(f"{done} of {len(tasks)} tasks accepted", f"bold {color}"), (f" in {clock(seconds)}" if seconds else "", "dim")]
+    return [[], *frame([r for r in rows if r is not None], width, title, color), []]
 
 
 def panel_lines(snap: dict, width: int, now: float, started: float | None, stopping: bool = False) -> list[Line]:
     """The live block: how far the run is, and one row per agent."""
+    width = min(width - 1, WIDEST)
     spin = SPIN[int(now * 10) % len(SPIN)]
     tasks, entries = snap["tasks"], snap["entries"]
     done = sum(t["status"] == "done" for t in tasks)
     word = "Stopping" if stopping else "Working" if tasks else "Planning"
-    head: Line = [("  ", ""), (f"{spin} ", "cyan"), (word, "bold"),
-                  (f"  {clock(now - started)}" if started else "", "dim"),
-                  (f"  {done} of {len(tasks)} accepted" if tasks else "", "dim")]
-    if snap["cpu"] is not None:
-        head.append((f"  CPU {snap['cpu']:.0f}%", "yellow" if snap["throttled"] else "dim"))
-    if snap["throttled"]:
-        head.append((", one at a time", "yellow"))
+    title: Line = [(f"{spin} ", "yellow"), (word, "bold"), (f" {clock(now - started)}" if started else "", "dim")]
     if snap["demo"]:
-        head.append(("  demo: scripted stand-ins, not AI", "yellow"))
-    out: list[Line] = [[], head]
+        title.append(("  demo: scripted stand-ins, not AI", "yellow"))
+    count = f"  {done} of {len(tasks)} accepted"
+    rows: list[Line] = [[*_bar(tasks, width - 8 - len(count)), (count, "")]] if tasks else [[("The planner is splitting the goal", "dim")]]
+    side = [f"CPU {snap['cpu']:.0f}%" if snap["cpu"] is not None else "", "one agent at a time" if snap["throttled"] else ""]
+    if any(side):
+        rows[0].append(("  " + ", ".join(filter(None, side)), "yellow" if snap["throttled"] else "dim"))
     for d in snap["desks"] if tasks else []:
         icon, word, style = LOOKS.get(d["state"], ("?", d["state"], ""))
-        busy = d["state"] in BUSY
-        row: Line = [("  ", ""), (f"{icon or spin} ", style), (pad(clean(d["name"]), 14), "bold" if busy else ""),
-                     (pad(word, 15), style)]
+        busy, name = d["state"] in BUSY, clean(d["name"])
+        row: Line = [(f"{icon or spin} ", agent(name) if busy else style), (pad(name, 14), f"bold {agent(name)}" if busy else agent(name)), (pad(word, 15), style)]
         if busy:
             since = next((e["at"] for e in reversed(entries) if e["kind"] == "claim" and e["actor"] == d["name"]), now)
-            row += [(f"{clock(now - since):>5}  ", "dim"), (f"{d['task']} {clean(d['title'])}", "")]
-        out.append(row)
-    return out
+            row += [(f"{clock(now - since):>5}  ", "dim"), (f"{d['task']} ", "dim"), (clean(d["title"]), "")]
+        rows.append(row)
+    return [[], *frame(rows, width, title)]
+
+
+def ask_lines(field: Field, hint: str, below: str, size: tuple[int, int]) -> list[Line]:
+    """The field to type in, framed when there is room."""
+    width = min(size[0] - 1, WIDEST)
+    line = field.line(hint, width - 6)
+    box = frame([line], width) if size[1] >= 20 else [[("  ", ""), *line]]
+    return [*box, [("    " + below, "dim")]]
 
 
 class LiveRun:
@@ -220,17 +238,16 @@ class LiveRun:
                 self.say(*event_lines(entry, width, self.titles))
 
     def _live(self, snap: dict, started: float) -> list[Line]:
-        width = self.screen.size[0]
+        size = self.screen.size
+        width = size[0]
         if self._waiting:
             return [[("  Run this plan?", "bold")],
-                    [("  Enter runs it · t1=codex moves a task · n cancels · anything else is a note for every agent", "dim")],
-                    [], self.field.line("Enter to run", width)]
+                    *ask_lines(self.field, "Press Enter to run it", "t1=codex moves a task · n cancels · other text is a note for every agent", size)]
         out = panel_lines(snap, width, time.time(), started, bool(self._stopping))
         if self._stopping:
             return out + [[], [("  Ending the agents. Ctrl+C again leaves at once.", "dim")]]
         if snap["tasks"]:
-            out += [[], self.field.line("Write to every agent, or @name", width),
-                    [("    They read it at their next task or try · Ctrl+C stops the run", "dim")]]
+            out += ask_lines(self.field, "Write to every agent, or @name", "They read it at their next task or try · /office opens the 3D room · Ctrl+C stops", size)
         return out
 
     def _answer(self, yes: bool) -> None:
@@ -260,6 +277,11 @@ class LiveRun:
             self.say([("  › ", "bold"), ("noted for every agent: ", "dim"), (clean(text), "")])
 
     def _message(self, text: str) -> None:
+        if text.startswith("/"):
+            if text == "/office" and self.mgr.board.path:
+                from .server import open_office
+                return self.say([("  Office: ", "dim"), (open_office(self.mgr.board.path), "")])
+            return self.say([("  While a run is going there is /office. Ctrl+C stops the run.", "yellow")])
         name, _, rest = text[1:].partition(" ") if text.startswith("@") else ("", "", text)
         if name and name not in self.mgr.harnesses:
             self.say([(f"  No agent called {clean(name)} in this run.", "yellow")])
@@ -298,9 +320,8 @@ def watch(path: str, interval: float = 0.5) -> None:
                         screen.update(event_lines(e, width, titles))
                 seen = len(board["entries"])
             started = board["entries"][0]["at"] if board["entries"] else None
-            screen.update(live=[*panel_lines(snap, width, time.time(), started), [],
-                                field.line("Write to every agent", width),
-                                [("    Ctrl+C closes this view; the run goes on", "dim")]])
+            screen.update(live=[*panel_lines(snap, width, time.time(), started),
+                                *ask_lines(field, "Write to every agent", "Ctrl+C closes this view; the run goes on", screen.size)])
             typed = keys.read(0.1)
             if "\x03" in typed:
                 return
