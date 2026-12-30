@@ -461,7 +461,7 @@ export class Office {
     this.you.robot.send(place);
     this.ring.position.set(place.x, 0.03, place.z); this.ring.material.opacity = 1;
   }
-  /** Walk up to someone and face them. */
+  /** Walk up to someone and stay with them until you walk elsewhere. */
   visit(name) {
     const d = this.people.get(name);
     if (!d || !this.you) return;
@@ -474,7 +474,7 @@ export class Office {
   steer(dt) {
     const me = this.you.robot, f = +this.keys.has("up") - +this.keys.has("down"), r = +this.keys.has("right") - +this.keys.has("left");
     const to = this.following;
-    if (f || r || (to && to.d === this.near && !me.route)) this.following = null; // met, or walking somewhere else now
+    if (f || r) this.following = null; // walking somewhere else now
     else if (to && Math.hypot(to.d.robot.x - to.x, to.d.robot.z - to.z) > 0.7) this.visit(to.d.name); // it walked on
     if (f || r) {
       const yaw = this.controls.getAzimuthalAngle(), a = Math.atan2(r, -f) + yaw, off = turn(me.heading, a);
