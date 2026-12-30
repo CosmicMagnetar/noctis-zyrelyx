@@ -1,0 +1,70 @@
+# Devpost submission text
+
+Paste each part into the matching box. Links marked TODO need filling in.
+
+**Name:** Noctis
+
+**Tagline:** One goal, all the coding agents you already have, and nothing accepted until your own tests pass.
+
+**Try it:** TODO hosted demo · TODO repository · TODO video
+
+**Built with:** Python (standard library only), git worktrees, three.js, Claude Code, Codex CLI, Vercel
+
+## Inspiration
+
+I use more than one coding agent. They are good alone and awkward together: I copy work between terminals, two agents edit
+the same file, one hits its limit halfway, and "all tests pass" sometimes means nobody ran them. The missing piece wasn't
+another model. It was a manager.
+
+## What it does
+
+You give Noctis one goal and the command that proves the work, such as `npm test`.
+
+1. It finds the coding agents installed on your machine and splits the goal by what each is good at. You can change the split.
+2. Each agent works in its own git worktree, side by side while your CPU allows it.
+3. Noctis runs your check itself. A failure goes back to the agent with the real output, once.
+4. When an agent hits a limit, is signed out or is badly set up, another one takes its task.
+5. Accepted work is merged into a separate branch and checked again as a whole. Your own branch is never touched.
+
+You watch it in a 3D office where a desk lamp is on while that agent works, or in the terminal, and can replay any run.
+
+## How we built it
+
+Every part shares one whiteboard: a JSON file holding the tasks and an ordered log. Agents post notes to it from their own
+terminals. Agent prompts, both views and the replay are all built from that log. Adapters drive each official
+command-line app on the user's own sign-in; Noctis has no model and never sees a token. Planning and review can be done by
+rules, by one of the agents, or by an API model under a token cap. It is plain Python with no packages to install.
+
+## Challenges
+
+Running real agents broke my assumptions quickly:
+
+- Codex was set to a model the account couldn't use. Handing its task to Claude Code saved that run, and Noctis now
+  recognises the problem at once instead of retrying.
+- Claude Code wasn't allowed to run the tests, so it said honestly that it hadn't, and the reviewer rejected good work.
+  Now agents may run exactly the command you chose, and the reviewer sees the result of the manager's own check.
+- A reviewer once turned down correct code because the *report* about it was sloppy, which stopped the whole run. It now
+  judges the files, not the prose.
+
+## Accomplishments
+
+In one unscripted run on December 30, Codex and Claude Code each built a tool at the same time, then reviewed each other's.
+Claude Code found a real fault in Codex's file that every test had passed: on Windows the CSV would have had a blank line
+after every row. Google refused Gemini's account, and Claude Code took over its README task. All five tasks were accepted
+in 2 minutes 48 seconds, with 16 tests passing on the combined result. That recording is what plays on the demo page.
+
+## What we learned
+
+A second model's opinion is useful, but an exit code settles things. The two find different faults, so Noctis uses both. And
+most of the work in orchestration is not the happy path. It is what to do when an agent stops, lies by accident, or
+collides with another.
+
+## What's next
+
+Runs on larger projects with measured time and cost against a single agent; giving tasks to agents by how they did before;
+running each worktree in a container so a team can share one queue.
+
+## Third-party code and tools
+
+three.js 0.160 (MIT). Claude was used as a coding assistant. Claude Code, Codex, Gemini CLI, Aider and OpenCode are run
+unmodified; Noctis is not affiliated with their makers. All project code was written in December 2026.

@@ -13,7 +13,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 
 from .cpu import CpuMonitor
@@ -21,6 +23,9 @@ from .harnesses import demo_harnesses, detect
 from .manager import HarnessBrain, Manager, ProviderBrain, RuleBrain
 from .providers import BudgetExceeded, ProviderError, TokenBudget, make_provider
 from .whiteboard import Entry, Whiteboard
+from .workspace import open_workspace
+
+DEMO_CHECK = "python -m unittest -q"
 
 
 def _print_entry(e: Entry) -> None:
@@ -39,6 +44,22 @@ def _models(pairs: list[str]) -> dict[str, str]:
     return out
 
 
+def demo_project() -> str:
+    """A throwaway git repository for the stand-ins to work in."""
+    path = tempfile.mkdtemp(prefix="noctis-demo-")
+    with open(os.path.join(path, "README.md"), "w", encoding="utf-8") as f:
+        f.write("# Club site\n")
+    with open(os.path.join(path, "test_site.py"), "w", encoding="utf-8") as f:
+        f.write("import unittest\n\n\nclass Site(unittest.TestCase):\n    def test_starts(self):\n        pass\n")
+    who = ["-c", "user.name=Noctis", "-c", "user.email=noctis@localhost", "-c", "commit.gpgsign=false"]
+    try:
+        for args in (["init", "-q"], ["add", "-A"], [*who, "commit", "-q", "-m", "start"]):
+            subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
+    except (OSError, subprocess.CalledProcessError):
+        pass  # no git: the demo still runs, in a plain folder
+    return path
+
+
 def cmd_detect(a) -> int:
     found = detect()
     if not found:
@@ -51,9 +72,22 @@ def cmd_detect(a) -> int:
 
 
 def cmd_run(a) -> int:
-    harnesses = demo_harnesses() if a.demo else detect(_models(a.model))
+    if a.demo:
+        harnesses = demo_harnesses(a.demo_delay)
+        a.cwd, a.check = demo_project(), DEMO_CHECK
+    else:
+        harnesses = detect(_models(a.model))
+    if not os.path.isdir(a.cwd):
+        print(f"error: no such folder: {a.cwd}", file=sys.stderr)
+        return 2
     if a.harness:
+        missing = set(a.harness) - {h.name for h in harnesses}
+        if missing:
+            print(f"error: not installed: {', '.join(sorted(missing))}", file=sys.stderr)
+            return 2
         harnesses = [h for h in harnesses if h.name in a.harness]
+    for h in harnesses:
+        h.timeout = a.timeout
     if not harnesses:
         print("error: no harnesses to run. Install one (e.g. Claude Code) or pass --demo.", file=sys.stderr)
         return 2
@@ -77,10 +111,18 @@ def cmd_run(a) -> int:
 
     board_path = a.board or os.path.join("runs", time.strftime("board-%Y%m%d-%H%M%S.json"))
     board = Whiteboard(board_path)
+    board.demo = a.demo
     board.subscribe(_print_entry)
+    work = open_workspace(a.cwd, time.strftime("%m%d-%H%M%S"), shared=a.shared)
     mgr = Manager(harnesses, board, brain, CpuMonitor(a.cpu_limit), max_parallel=a.max_parallel,
-                  cwd=a.cwd, ask=None if a.yes else input)
+                  ask=None if a.yes else input, check=a.check, workspace=work)
     print(f"Harnesses: {', '.join(h.name for h in harnesses)} | brain: {brain.name} | board: {board_path}")
+    if work.branch:
+        print(f"Each task works in its own copy; accepted work goes to {work.branch}")
+    else:
+        print(f"All harnesses share {work.cwd} (not a git repository, or --shared), so they can overwrite each other")
+    if not a.check:
+        print("No --check command given, so finished work is judged without running anything")
     if a.ui:
         import threading
         from .server import serve
@@ -93,6 +135,11 @@ def cmd_run(a) -> int:
         board.post("manager", "error", str(e))
         print(f"run stopped: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("\nStopping the harnesses...", file=sys.stderr)
+        mgr.stop()
+        board.post("user", "error", "Run stopped; unfinished work stays on its noctis/ branch")
+        return 130
     if final is None:
         return 1
     print("\n=== Result ===\n" + final)
@@ -105,7 +152,7 @@ def cmd_run(a) -> int:
             pass
     if budget.used:
         print(f"\nAPI tokens used by the manager: {budget.used} of {budget.cap}")
-    return 0 if all(t.status == "done" for t in board.tasks.values()) else 1
+    return 0 if mgr.succeeded else 1
 
 
 def cmd_watch(a) -> int:
@@ -125,7 +172,16 @@ def cmd_serve(a) -> int:
     return 0
 
 
+def cmd_site(a) -> int:
+    from .site import build
+    print(f"Wrote {build(a.out)}")
+    return 0
+
+
 def cmd_board(a) -> int:
+    if not a.board:
+        print("error: which whiteboard? Pass --board FILE", file=sys.stderr)
+        return 2
     if a.action == "note":
         Whiteboard.append_note(a.board, a.as_, " ".join(a.text), a.task)
         return 0
@@ -158,6 +214,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--max-parallel", type=int, default=2)
     r.add_argument("--cwd", default=".", help="folder the harnesses work in")
     r.add_argument("--board", help="whiteboard file (default runs/board-<time>.json)")
+    r.add_argument("--check", metavar="CMD",
+                   help="command that must pass before work is accepted, e.g. 'npm test' or 'pytest -q'")
+    r.add_argument("--shared", action="store_true", help="work in the folder itself instead of a copy per task")
+    r.add_argument("--timeout", type=int, default=900, help="seconds one harness may spend on one try")
+    r.add_argument("--demo-delay", type=float, default=1.0, help="seconds the stand-ins pretend to work")
     r.add_argument("--yes", action="store_true", help="skip the confirm questions")
     r.add_argument("--ui", action="store_true", help="also open the 3D office app while the run goes")
     r.add_argument("--port", type=int, default=8765)
@@ -174,12 +235,17 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--port", type=int, default=8765)
     s.set_defaults(fn=cmd_serve)
 
+    o = sub.add_parser("site", help="build the hosted demo page from the runs in examples/")
+    o.add_argument("--out", default="public")
+    o.set_defaults(fn=cmd_site)
+
     b = sub.add_parser("board", help="show a whiteboard or add a note to it")
     b.add_argument("action", choices=["show", "note"])
     b.add_argument("text", nargs="*")
-    b.add_argument("--board", required=True)
-    b.add_argument("--as", dest="as_", default="user")
-    b.add_argument("--task")
+    # a harness gets these from its environment, so its command stays short
+    b.add_argument("--board", default=os.environ.get("NOCTIS_BOARD"))
+    b.add_argument("--as", dest="as_", default=os.environ.get("NOCTIS_NAME") or "user")
+    b.add_argument("--task", default=os.environ.get("NOCTIS_TASK_ID"))
     b.set_defaults(fn=cmd_board)
 
     a = p.parse_args(argv)

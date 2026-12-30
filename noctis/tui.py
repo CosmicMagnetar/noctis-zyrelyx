@@ -11,8 +11,8 @@ import time
 
 from .view import load, snapshot
 
-ICON = {"idle": "·", "working": "▶", "handing in": "↑", "waiting": "…", "sent back": "↺", "done": "✓", "failed": "✗"}
-COLOR = {"working": 1, "handing in": 1, "waiting": 3, "sent back": 3, "done": 2, "failed": 4}
+ICON = {"idle": "·", "working": "▶", "handing in": "↑", "waiting": "…", "sent back": "↺", "done": "✓", "failed": "✗", "being checked": "?", "out": "–"}
+COLOR = {"working": 1, "handing in": 1, "waiting": 3, "sent back": 3, "done": 2, "failed": 4, "being checked": 3, "out": 4}
 
 
 def render_lines(snap: dict, width: int = 100) -> list[tuple[str, int]]:
@@ -20,11 +20,11 @@ def render_lines(snap: dict, width: int = 100) -> list[tuple[str, int]]:
     w = max(40, width)
     out: list[tuple[str, int]] = []
     cpu = "?" if snap["cpu"] is None else f"{snap['cpu']:.0f}%"
-    out.append((f" NOCTIS  goal: {snap['goal']}"[:w], 5))
+    out.append((f" NOCTIS{'  (demo: scripted stand-ins)' if snap['demo'] else ''}  goal: {snap['goal']}"[:w], 5))
     out.append((f" CPU {cpu}{'   queuing one at a time' if snap['throttled'] else ''}   manager: {snap['manager']['state']}"[:w], 3 if snap["throttled"] else 0))
     out.append(("─" * w, 0))
     for d in snap["desks"]:
-        head = f" {ICON.get(d['state'], '?')} {d['name']:<12} {d['state']:<10} {d['task'] or '':<4} {d['title']}"
+        head = f" {ICON.get(d['state'], '?')} {d['name']:<12} {d['state']:<14} {d['task'] or '':<4} {d['title']}"
         out.append((head[:w], COLOR.get(d["state"], 0)))
         out.append((("     " + " ".join(d["last"].split()))[:w], 0))
     out.append(("─" * w, 0))

@@ -24,9 +24,11 @@ class Task:
     title: str
     instructions: str
     assignee: str
-    status: str = "open"  # open, claimed, done, failed, sent_back
+    status: str = "open"  # open, claimed, sent_back, done, failed, skipped
     result: str = ""
     rounds: int = 0
+    needs: list[str] = field(default_factory=list)  # tasks that must be done first
+    files: list[str] = field(default_factory=list)  # files this task changed
 
 
 @dataclass
@@ -34,7 +36,9 @@ class Entry:
     seq: int
     at: float
     actor: str
-    kind: str  # goal, plan, assign, claim, note, result, review, sent_back, throttle, final, error, message
+    # goal, plan, assign, claim, note, message, result, check, review, sent_back,
+    # handoff, merge, throttle, final, error
+    kind: str
     task_id: str | None
     text: str
     data: dict = field(default_factory=dict)
@@ -44,6 +48,7 @@ class Whiteboard:
     def __init__(self, path: str | None = None):
         self.path = path
         self.goal = ""
+        self.demo = False  # True when scripted stand-ins do the work; every view says so
         self.harnesses: list[dict] = []  # roster: name, skills, model
         self.cpu: float | None = None
         self.tasks: dict[str, Task] = {}
@@ -85,6 +90,7 @@ class Whiteboard:
         with self._lock:
             return {
                 "goal": self.goal,
+                "demo": self.demo,
                 "harnesses": self.harnesses,
                 "cpu": self.cpu,
                 "tasks": [asdict(t) for t in self.tasks.values()],
@@ -96,30 +102,48 @@ class Whiteboard:
             return
         os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(self.path)), suffix=".tmp")
-        with os.fdopen(fd, "w") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(self.to_dict(), f, indent=2)
         os.replace(tmp, self.path)  # atomic, so readers never see half a file
 
     # --- notes from outside the process -------------------------------------
     @staticmethod
-    def append_note(path: str, actor: str, text: str, task_id: str | None = None) -> None:
+    def append_note(path: str, actor: str, text: str, task_id: str | None = None,
+                    to: str | None = None) -> None:
         """Used by `python -m noctis board note`, which a harness can run from its own terminal.
 
         Notes go to a side file next to the board, so they never race the
         manager's writes; the manager merges them in as it goes.
         """
-        with open(path + ".notes.jsonl", "a") as f:
-            f.write(json.dumps({"actor": actor, "text": text, "task_id": task_id, "at": time.time()}) + "\n")
+        with open(path + ".notes.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"actor": actor, "text": text, "task_id": task_id, "to": to, "at": time.time()}) + "\n")
 
     def merge_notes(self) -> int:
-        if not self.path or not os.path.exists(self.path + ".notes.jsonl"):
+        """Bring notes from the side file onto the board."""
+        if not self.path:
             return 0
-        side = self.path + ".notes.jsonl"
+        taken = self.path + ".notes.taken"
         with self._lock:
-            with open(side) as f:
+            try:
+                os.replace(self.path + ".notes.jsonl", taken)  # a note written from here on starts a new file
+            except FileNotFoundError:
+                return 0  # no notes, or another task's thread just collected them
+            with open(taken, encoding="utf-8") as f:
                 lines = f.readlines()
-            os.remove(side)
+            os.remove(taken)
             for line in lines:
-                n = json.loads(line)
-                self.post(n["actor"], "note", n["text"], n.get("task_id"))
+                try:
+                    n = json.loads(line)
+                    actor, text = str(n["actor"]), str(n["text"])
+                except (json.JSONDecodeError, KeyError, TypeError):
+                    continue  # a harness wrote something odd; the run matters more
+                if actor == "user":
+                    self.post("user", "message", text, to=n.get("to"))
+                else:
+                    self.post(actor, "note", text, n.get("task_id"))
         return len(lines)
+
+    def messages_for(self, name: str) -> list[str]:
+        """What the user has told this harness, or everyone, so far."""
+        with self._lock:
+            return [e.text for e in self.entries if e.kind == "message" and e.data.get("to") in (None, "", name)]

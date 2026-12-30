@@ -1,0 +1,66 @@
+:root {
+  --night: #10151f; --panel: #161d29; --line: #2b3546; --text: #eee9df; --muted: #9ba5b5;
+  --lamp: #ffc476; --work: #ffc476; --check: #9fc2ff; --back: #ff9466; --done: #8fd6a4; --fail: #ff7d7d;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; height: 100dvh; display: flex; background: var(--night); color: var(--text);
+       font: 15px/1.5 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif; }
+#office { flex: 1; position: relative; min-width: 0; overflow: hidden; }
+#office canvas { display: block; }
+#labels { position: absolute; inset: 0; pointer-events: none; }
+.tag { position: absolute; left: 0; top: 0; text-align: center; white-space: nowrap; font-weight: 600; font-size: 14px;
+       text-shadow: 0 1px 6px #0b0f17, 0 0 2px #0b0f17; }
+.tag span { display: block; font-weight: 500; font-size: 13px; }
+.tag p { position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); margin: 0; width: max-content;
+         max-width: 196px; white-space: normal; overflow-wrap: anywhere; text-align: left; background: #f4efe4; color: #202634; text-shadow: none;
+         font-weight: 500; font-size: 13px; line-height: 1.35; padding: 7px 10px; border-radius: 10px 10px 10px 2px; }
+#badge { position: absolute; left: 16px; top: 16px; max-width: calc(100% - 32px); padding: 6px 11px; border-radius: 8px;
+         background: rgba(16, 21, 31, .82); font-size: 14px; }
+#transport { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; gap: 12px; align-items: center;
+             padding: 8px 12px; border-radius: 12px; background: rgba(16, 21, 31, .88); }
+#transport input { flex: 1; min-width: 60px; accent-color: var(--lamp); }
+#when { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+#play { min-width: 72px; }
+aside { width: 400px; background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+header, section { padding: 18px 20px; border-bottom: 1px solid var(--line); }
+section { max-height: 38%; overflow: auto; }
+h1 { margin: 0; font-size: 24px; line-height: 1.2; letter-spacing: -.01em; }
+h2 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+header h2 { margin-top: 16px; margin-bottom: 2px; }
+p { margin: 0; }
+#pitch { margin-top: 6px; color: var(--muted); }
+a { color: var(--lamp); }
+#runs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#runs button[aria-pressed="true"] { background: var(--lamp); border-color: var(--lamp); color: #241a0b; }
+#cpu { margin-top: 12px; font-size: 13px; color: var(--muted); }
+#cpu i { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--line); overflow: hidden; }
+#cpu b { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--done); transition: transform .4s; }
+.task { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 7px 0; }
+.task + .task { border-top: 1px solid var(--line); }
+.task .st { font-size: 13px; font-weight: 600; }
+.task small, #say small { color: var(--muted); font-size: 13px; }
+.task small { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.loghead { padding: 14px 20px 0; }
+#log { flex: 1; min-height: 120px; overflow: auto; padding: 0 20px 14px; font-size: 14px; }
+#log div { padding: 6px 0; overflow-wrap: anywhere; }
+#log b { font-weight: 600; }
+#log pre { margin: 4px 0 0; padding: 8px 10px; max-height: 150px; overflow: auto; border-radius: 6px; background: var(--night);
+           font: 12px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+form { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+form small { flex-basis: 100%; }
+select, form input, button { background: var(--night); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+                       padding: 7px 11px; font: inherit; font-size: 14px; }
+form input { flex: 1; min-width: 0; }
+form input::placeholder { color: var(--muted); }
+button { cursor: pointer; white-space: nowrap; }
+button:hover { border-color: var(--lamp); }
+button:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+@media (max-width: 860px) {
+  body { flex-direction: column; height: auto; min-height: 100dvh; }
+  #office { flex: none; height: 58dvh; }
+  aside { width: 100%; }
+  section { max-height: none; }
+  #log { max-height: 60dvh; }
+}

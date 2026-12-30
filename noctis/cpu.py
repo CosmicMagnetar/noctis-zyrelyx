@@ -1,13 +1,14 @@
 """Watches the machine so Noctis doesn't make it lag.
 
-Reads overall CPU use from /proc/stat on Linux, and falls back to the load
-average elsewhere (macOS). When use stays over the limit, the scheduler stops
+Reads overall CPU use from /proc/stat on Linux, adds up `ps` on macOS, and falls
+back to the load average elsewhere. When use stays over the limit, the scheduler stops
 starting harnesses side by side and queues them one at a time instead.
 """
 
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 
 
@@ -22,6 +23,16 @@ def _read_proc_stat() -> tuple[int, int] | None:
     return idle, sum(vals)
 
 
+def _read_ps() -> float | None:
+    """Every process's share of the CPU, added up, as a percentage of the whole machine."""
+    try:
+        out = subprocess.run(["ps", "-A", "-o", "%cpu="], capture_output=True, text=True, timeout=5).stdout
+        used = sum(float(v.replace(",", ".")) for v in out.split())
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return min(100.0, used / (os.cpu_count() or 1)) if out.strip() else None
+
+
 class CpuMonitor:
     def __init__(self, limit: float = 85.0):
         self.limit = limit
@@ -29,9 +40,12 @@ class CpuMonitor:
 
     def percent(self, sample_seconds: float = 0.2) -> float:
         if self._last is None:
+            used = _read_ps()
+            if used is not None:
+                return used
             try:
                 load1 = os.getloadavg()[0]
-            except OSError:
+            except (OSError, AttributeError):
                 return 0.0
             return min(100.0, 100.0 * load1 / (os.cpu_count() or 1))
         time.sleep(sample_seconds)

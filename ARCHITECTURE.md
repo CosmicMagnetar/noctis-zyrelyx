@@ -1,76 +1,91 @@
 # Noctis architecture
 
-Noctis is an orchestration layer above existing coding harnesses. It owns no
-model. It owns the plan, the schedule, the shared whiteboard and the review
-loop, and hands the actual work to harnesses that are already installed and
-signed in on the user's machine.
+Noctis sits above existing coding harnesses. They already have tools, context handling and your sign-in. Noctis owns what
+they lack when used together: the plan, the schedule, shared state, proof that work holds up, and what happens when one
+of them fails.
 
+```mermaid
+flowchart TD
+  you([You: goal, edits to the split, messages]) --> plan
+  subgraph manager [Manager]
+    plan[Plan<br/>rules, a harness, or a model by API] --> schedule[Schedule<br/>what is ready, CPU allowing]
+    accept{Check passes?<br/>Review agrees?<br/>Merges cleanly?}
+  end
+  schedule --> work[Harness in its own git worktree]
+  work --> accept
+  accept -- no, with the reason --> work
+  accept -- yes --> result[(Result branch)]
+  work -. limit, signed out, crash .-> other[Another harness takes over]
+  other --> accept
+  result --> whole{Check on the whole}
+  whole -- fails --> repair[One repair task] --> whole
+  whole -- passes --> done([You merge the branch])
+  manager <--> board[(Whiteboard: one JSON file)]
+  work -- notes --> board
+  board --> views[3D office, terminal view, replay]
 ```
-             ┌──────────────── you ────────────────┐
-             │ goal · edit split · notes · confirm │
-             └──────────────────┬──────────────────┘
-                                ▼
- ┌─────────────────────────── Manager ───────────────────────────┐
- │ brain: rules | a harness (e.g. Claude Code) | any model by API │
- │ plan → confirm → schedule (CPU check) → review → send back     │
- └───────┬──────────────────────┬─────────────────────┬──────────┘
-         ▼                      ▼                     ▼
-   Claude Code            Gemini CLI / Codex     Aider / OpenCode      (adapters)
-         │                      │                     │
-         └────────── post claims, notes, results ─────┘
-                                ▼
-                     Whiteboard (JSON file)
-                     ▲                    ▲
-             terminal view          3D office app
-```
 
-## Layers
+## Parts
 
-1. **Adapters** (`noctis/harnesses.py`). One class per harness: how to find it
-   (`which`), what it is good at (skills), and the exact command for one task
-   without a person at the keyboard (for Claude Code,
-   `claude -p ... --output-format json --permission-mode acceptEdits`). Each can
-   take its own model. A stand-in harness (`fake_harness.py`) runs the same
-   path as a separate process, so demos and tests need no installs.
-2. **Manager** (`noctis/manager.py`).
-   - *Plan:* the brain splits the goal into tasks and assigns each to the
-     best-fitting harness by skills. Unreadable plans fall back to rules.
-   - *Confirm:* the user sees the split, can move tasks, add a note every
-     harness receives, and approves before anything runs.
-   - *Schedule:* up to `--max-parallel` harnesses at once. Before starting
-     another while one is running, the manager samples CPU; above
-     `--cpu-limit` it stops starting new ones in parallel and queues them.
-   - *Review:* each result is checked (exit code and output, or by the brain);
-     weak work goes back once with feedback, then is marked failed and left for
-     the user rather than retried forever.
-3. **Brains.** `rules` (no model), a harness (`--brain claude`), or any model
-   by API (`api:gemini`, `api:openrouter`, any OpenAI-compatible URL) under a
-   shared token cap (`noctis/providers.py`).
-4. **Whiteboard** (`noctis/whiteboard.py`). One ordered log of entries
-   (goal, plan, claim, note, result, review, sent_back, throttle, message,
-   final, error) plus the task table and the harness roster, written
-   atomically to a JSON file after every change. Harnesses append notes from
-   their own terminal (`noctis board note`) to a side file that the manager
-   merges, so they never race its writes.
-5. **Views.** `noctis/view.py` turns the board into desk states. The terminal
-   view (`noctis watch`, curses) and the app (`noctis serve` or `run --ui`:
-   stdlib HTTP server plus a three.js page) both read only the board file, so
-   they work live or on a saved run. The app can post messages back to the
-   board.
+| File | Job |
+| - | - |
+| `noctis/harnesses.py` | One adapter per harness: find it, its skills, its command for a task and for a read-only question, and why it stopped |
+| `noctis/workspace.py` | A worktree and branch per task, merging, conflicts, clean-up |
+| `noctis/manager.py` | Plan, confirm, schedule, check, review, hand over, repair |
+| `noctis/whiteboard.py` | Shared state: tasks, and an ordered log of everything that happened |
+| `noctis/cpu.py` | How busy the machine is |
+| `noctis/providers.py` | Optional API models for planning and review, under a token cap |
+| `noctis/view.py` | Board to desk states; rewinds a board to any point for replay |
+| `noctis/tui.py`, `noctis/server.py`, `noctis/web/` | Terminal view and the app |
+| `noctis/site.py`, `api/demo.py` | The hosted demo |
 
-## Design choices
+## State and memory
 
-- **Harnesses, not raw models.** Each harness already has tools, context
-  handling and the user's sign-in. Noctis coordinates them instead of
-  rebuilding them, and runs each one unmodified on the user's own account.
-- **A file as the shared state.** Any process can read it, any view can
-  render it, and a run can be replayed for a demo.
-- **The user stays in charge.** Nothing runs before the split is confirmed,
-  and failures stop at one retry.
-- **No third-party Python packages.** Clone and run.
+The whiteboard is one JSON file, written atomically after every change, so any process can read it while a run goes on.
+Harnesses post notes with `noctis board note`; those land in a side file that the manager takes in, so an agent never
+races the manager's writes. An agent's prompt is built from the board: the goal, its task, what the tasks it builds on
+delivered, your messages, and on a second try its last summary and the exact reason it was sent back.
 
-## Limits (Dec 2026)
+Because the log is complete, the state at any moment can be worked out from it. That is how replay works: nothing extra is recorded.
 
-- Adapters other than Claude Code's still need their flags checked on each machine.
-- The hosted demo runs stand-in harnesses, since judges can't use your subscriptions.
-- Later: drive each harness's full terminal UI, drag tasks between desks, a packaged desktop app.
+## What happens when things fail
+
+| Failure | Response |
+| - | - |
+| The plan can't be read, or the planner fails | Fall back to the rule-based plan |
+| The plan has loops, unknown agents or repeated ids | Tidied before use; tasks may only build on earlier ones |
+| The check fails on a task | Back to the agent once with the output, then left for you |
+| The check already failed before anyone started | No single task is blamed; the combined result is judged, with one repair task |
+| Pieces pass alone and fail together | One repair task on the combined result |
+| Two tasks change the same lines | The result stays as it was; the later agent gets both versions marked in its folder |
+| Usage limit, signed out, unsupported model, missing program | That agent is out for this run; the best-fitting one left takes over |
+| Crash or timeout | One retry with the files as they were left, then another agent |
+| No agent left, or a task it builds on failed | Marked failed or not started, with the reason |
+| CPU over the limit | Nothing new starts next to a running agent |
+| Ctrl+C | Agents and everything they started are ended; unfinished work stays on its own branch |
+| An error inside Noctis | That task fails; the run goes on |
+
+## Safety
+
+- **Nothing runs before you confirm the split**, unless you pass `--yes`.
+- **Your branch and files are not written to** in a git repository. The result is a branch you choose to merge.
+- **Least access by default.** Claude Code may edit files, and run only your check and the note command. Codex stays in its
+  workspace sandbox. Planning and review questions run with no tools or read-only. A worktree separates work; the
+  sandboxing itself is each harness's own.
+- **Sign-ins stay where they are.** Noctis starts the official apps and never reads or stores a token.
+- **An agent's text is data.** The reviewer is told to treat summaries and diffs as work to judge, and a persuasive summary
+  doesn't help if the check fails.
+- **The app listens on this machine only**, refuses other host names, and accepts messages only as JSON, so another website can't post to it.
+
+## Why these choices
+
+- **Harnesses, not raw models.** Rebuilding tools and context handling would be worse than what people have installed.
+- **Tests over opinions.** A second model saying "looks good" is weak evidence. An exit code is not.
+- **One retry.** Loops that run until success spend someone's plan with no end. After one retry, a person decides.
+- **A file, not a service.** Nothing to host, easy to inspect, and a run can be shared or replayed.
+
+## Scaling it
+
+A harness is one small class, so adding one is cheap. The board and workspace sit behind small interfaces, so a team
+version could keep the board in a database and run each worktree in a container on a build machine, without changing the
+manager. None of that is built yet.

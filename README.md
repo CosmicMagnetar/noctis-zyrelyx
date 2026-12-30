@@ -1,81 +1,102 @@
 # Noctis
 
-Noctis runs the coding harnesses you already have installed (Claude Code, Codex
-CLI, Gemini CLI, Aider, OpenCode) as one team. It has no model of its own. It is
-a layer above the harnesses: it finds them, splits your goal by what each one is
-good at, checks the split with you, runs each harness through its own
-command-line app on your own sign-in, checks the work, and sends weak work back.
+**Give one goal to the coding agents you already have. Noctis splits it, runs them side by side, and accepts nothing
+until your own tests pass.**
 
-Built for the Zyrelyx Global AI Hackathon (theme: multi-agent orchestration).
-All code in this repository was written in December 2026.
+It is for a developer who already pays for Claude Code or Codex, and spends the time that saves on copying work between
+terminals and finding out that "done" wasn't done. Noctis has no model of its own. It drives the coding harnesses
+installed on your machine (Claude Code, Codex CLI, Gemini CLI, Aider, OpenCode) through their own command-line apps, on
+your own sign-in.
 
-## How a run works
+Built for the Zyrelyx Global AI Hackathon. All code here was written in December 2026.
 
-1. **Find:** `noctis detect` lists the harnesses on your PATH and their skills.
-2. **Plan:** the manager splits the goal into tasks and gives each to the best-fitting harness.
-3. **Confirm:** you see the split, can move tasks (`t1=codex`), add a note every harness gets, then say go.
-4. **Run:** harnesses run side by side. If CPU stays over the limit, the manager stops starting
-   new ones in parallel and queues them one at a time.
-5. **Whiteboard:** every claim, note, result, review and message goes on one shared board
-   (a JSON file). Harnesses post notes to it from their own terminal with `noctis board note`.
-6. **Check:** the manager reviews each result; weak work goes back once with feedback.
+## What it does that a single agent doesn't
 
-Who plans and reviews (`--brain`):
-- `rules` (default): no model, matches tasks to skills.
-- a harness name, e.g. `--brain claude`: that harness plans and reviews.
-- `api:gemini` or `api:openrouter` with `--brain-model`: any model through an API, with a token cap.
+- **It checks, instead of believing.** You name a command (`--check "npm test"`). Noctis runs it itself on every piece of
+  work. If it fails, the agent gets the real output back and one more try.
+- **Your branch is never touched.** Each task works in its own git worktree. Accepted work is merged into a separate
+  `noctis/<run>/result` branch, checked once more as a whole, and left for you to merge.
+- **It keeps going when an agent can't.** An agent that hits its usage limit, is signed out or has a broken setup is
+  taken off the run, and its task goes to the next best one. A crash or a timeout gets one retry first.
+- **You can see it.** A 3D office where a desk lamp is on while that agent works, a terminal view, and a replay of any run.
 
-Any harness can also get a different model: `--model claude=sonnet --model aider=openrouter/...`.
+## Try it in a minute
 
-## Seeing a run
-
-- **Terminal view:** `python -m noctis watch --board runs/board-<time>.json` shows a desk per harness
-  (working, handing in, sent back, done), the task board, CPU and the whiteboard log, live. `q` quits.
-- **The app (3D office):** `python -m noctis run "..." --ui` (or `python -m noctis serve --board FILE`) and
-  open http://127.0.0.1:8765. Each harness sits at a desk with a status light and a label showing its task
-  and latest note; the manager sits at the front; handoffs fly between desks; the whiteboard on the back
-  wall shows To do, Working, Done and Stuck. The side panel has CPU, tasks, the log, and a box to post a
-  message to one harness or everyone. Drag to orbit, scroll to zoom. The page loads three.js from unpkg.
-
-## Setup
-
-Python 3.10+, no third-party packages.
+Python 3.9 or newer and git. No packages to install.
 
 ```bash
-python -m noctis detect
-python -m noctis run "Add a CSV export to the members page" --demo        # two stand-in harnesses, any machine
-python -m noctis run "Add a CSV export to the members page" --cwd ../club-site
-python -m noctis run "..." --brain claude --cpu-limit 80 --max-parallel 2
-python -m noctis board show --board runs/board-<time>.json
+python3 -m noctis run "Add a CSV export to the members page" --demo --ui --hold
 ```
 
-API keys for an `api:` brain come from environment variables only (see `.env.example`).
+Then open http://127.0.0.1:8765. The demo uses three scripted stand-ins, not AI models: one ships a bug on its first try
+and one is out of quota. Planning, worktrees, tests, sending back, handing over and merging are the real thing.
 
-## Harness commands
+## Use it on your project
 
-| Harness | Command Noctis runs | Checked |
+```bash
+python3 -m noctis detect
+```
+
+```bash
+python3 -m noctis run "Add a CSV export to the members page" --cwd ../club-site --check "npm test" --brain claude --ui
+```
+
+You see the split first. You can move a task (`t1=codex`), add a note for everyone, or say no. When the run ends:
+
+```bash
+git merge noctis/<run>/result
+```
+
+| Option | What it does |
+| - | - |
+| `--check CMD` | Must pass before work is accepted. Leave it out and work is judged without running anything. |
+| `--brain NAME` | Who plans and reviews: `rules` (default, no model), a harness such as `claude`, or `api:gemini` / `api:openrouter` with a token cap |
+| `--harness NAME` | Only use this one (repeatable) |
+| `--model NAME=MODEL` | Give one harness a different model |
+| `--max-parallel N`, `--cpu-limit PCT` | How many run at once (2), and the CPU load above which they take turns (85) |
+| `--timeout SECONDS` | Longest a harness may spend on one try (900) |
+| `--shared` | Work in the folder itself instead of a copy per task |
+| `--yes` | Skip the questions |
+
+Watch from another terminal with `python3 -m noctis watch --board runs/board-<time>.json`. Play a finished run back with
+`python3 -m noctis serve --board runs/board-<time>.json` and http://127.0.0.1:8765/?replay. API keys for an `api:` brain
+come from environment variables only (`.env.example`).
+
+## Harnesses
+
+| Harness | How it is run | Tried in a real run |
 | - | - | - |
-| Claude Code | `claude -p PROMPT --output-format json --permission-mode acceptEdits` | against its docs, Dec 27 |
-| Codex CLI | `codex exec PROMPT` | not yet |
-| Gemini CLI | `gemini -p PROMPT` | not yet |
-| Aider | `aider --message PROMPT --yes-always` | not yet |
-| OpenCode | `opencode run PROMPT` | not yet |
+| Claude Code | `claude -p`, may edit files; the only shell commands allowed are your check and posting a note | yes, Dec 30 |
+| Codex CLI | `codex exec` in its `workspace-write` sandbox | yes, Dec 30 |
+| Gemini CLI | `gemini -p`, may edit files | flags checked against `--help` only |
+| OpenCode | `opencode run` | flags checked against `--help` only |
+| Aider | `aider --message --yes-always` | not checked |
 
-Run each one's `--help` before a demo and fix `noctis/harnesses.py` if a flag changed.
+What those runs showed, including what went wrong, is in [REAL_RUNS.md](REAL_RUNS.md).
 
-## Layout
+## Limits
 
-- `noctis/harnesses.py`: one adapter per harness, plus a stand-in for demos
-- `noctis/manager.py`: plan, confirm, run with the CPU check, review, send back
-- `noctis/whiteboard.py`: the shared board
-- `noctis/cpu.py`: CPU monitor
-- `noctis/providers.py`: optional API path for the manager
-- `noctis/view.py`: turns the whiteboard into desk states for both views
-- `noctis/tui.py`: terminal view
-- `noctis/server.py`, `noctis/web/`: the app and its 3D office
+- The check is as good as your tests. With no `--check`, a finished-looking answer is accepted unless a reviewing brain objects.
+- A new worktree has only what is committed: no `node_modules`, no `.env`, no uncommitted changes. If the check needs
+  installing first, put that in it (`--check "npm ci && npm test"`).
+- A folder that isn't a git repository has no isolation; there the harnesses share it and can overwrite each other.
+- Messages you post reach an agent at its next task or try, not in the middle of one.
+- Real runs so far were on one small Python project on one Mac. There is no measurement yet of time or cost against a
+  single agent, so none is claimed.
 
-## Tests
+## How it's built
+
+[ARCHITECTURE.md](ARCHITECTURE.md) has the design and how each failure is handled.
 
 ```bash
-python -m unittest discover
+python3 -m unittest discover
 ```
+
+The hosted demo is this same page: `python3 -m noctis site` builds it from the recorded runs in `examples/`, and
+`api/demo.py` runs the manager with the stand-ins. It takes no input and starts no model.
+
+## Credits
+
+[three.js](https://threejs.org) 0.160 (MIT), loaded from unpkg, draws the office. Everything else is Python's standard
+library and code written for this project, with Claude used as a coding assistant. Claude Code, Codex, Gemini CLI, Aider
+and OpenCode belong to their makers; Noctis runs them unmodified and is not affiliated with them.

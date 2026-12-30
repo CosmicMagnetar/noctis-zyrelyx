@@ -12,7 +12,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .cpu import CpuMonitor
-from .view import load, snapshot
+from .view import load, replay, snapshot
 from .whiteboard import Whiteboard
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -32,7 +32,10 @@ class _Cpu:
             self.value = round(self._mon.percent(1.0), 1)
 
 
-def make_handler(board_path: str, cpu: _Cpu | None):
+LOCAL = ("127.0.0.1", "localhost", "[::1]")
+
+
+def make_handler(board_path: str, cpu: _Cpu | None, any_host: bool = False):
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, body: bytes, ctype: str = "application/json"):
             self.send_response(code)
@@ -41,13 +44,24 @@ def make_handler(board_path: str, cpu: _Cpu | None):
             self.end_headers()
             self.wfile.write(body)
 
+        def _ours(self) -> bool:
+            """Refuse pages on other sites that point a made-up domain at this machine."""
+            if any_host or (self.headers.get("Host") or "").rsplit(":", 1)[0] in LOCAL:
+                return True
+            self._send(403, b'{"error": "wrong host"}')
+            return False
+
         def do_GET(self):
+            if not self._ours():
+                return
             path = self.path.split("?", 1)[0]
             if path == "/api/state":
                 snap = snapshot(load(board_path))
                 if cpu and cpu.value is not None:
                     snap["cpu"] = cpu.value
                 return self._send(200, json.dumps(snap).encode())
+            if path == "/api/replay":
+                return self._send(200, json.dumps(replay(load(board_path))).encode())
             name = "index.html" if path in ("/", "") else path.lstrip("/")
             full = os.path.normpath(os.path.join(WEB, name))
             if not full.startswith(WEB + os.sep) or not os.path.isfile(full):
@@ -56,6 +70,10 @@ def make_handler(board_path: str, cpu: _Cpu | None):
                 self._send(200, f.read(), TYPES.get(os.path.splitext(full)[1], "application/octet-stream"))
 
         def do_POST(self):
+            if not self._ours():
+                return
+            if self.headers.get_content_type() != "application/json":  # a plain form on another site can't send this
+                return self._send(415, b'{"error": "send JSON"}')
             if self.path != "/api/message":
                 return self._send(404, b'{"error": "not found"}')
             try:
@@ -67,7 +85,7 @@ def make_handler(board_path: str, cpu: _Cpu | None):
                 return self._send(400, b'{"error": "bad request"}')
             if not text:
                 return self._send(400, b'{"error": "empty"}')
-            Whiteboard.append_note(board_path, "user", f"to {to}: {text}" if to else text, None)
+            Whiteboard.append_note(board_path, "user", text, to=to)
             self._send(200, b'{"ok": true}')
 
         def log_message(self, *a):
@@ -77,5 +95,6 @@ def make_handler(board_path: str, cpu: _Cpu | None):
 
 
 def serve(board_path: str, host: str = "127.0.0.1", port: int = 8765, live_cpu: bool = True) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer((host, port), make_handler(board_path, _Cpu() if live_cpu else None))
+    srv = ThreadingHTTPServer((host, port), make_handler(
+        board_path, _Cpu() if live_cpu else None, any_host=host not in ("127.0.0.1", "localhost", "::1")))
     return srv

@@ -1,5 +1,7 @@
-__pycache__/
+*.egg-info/
 *.pyc
 .env
+.vercel/
+__pycache__/
+public/
 runs/
-*.egg-info/
