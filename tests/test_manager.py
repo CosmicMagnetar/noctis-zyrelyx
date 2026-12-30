@@ -13,7 +13,7 @@ from noctis.harnesses import ClaudeCode, CodexCLI, Harness, demo_harnesses, shor
 from noctis.manager import HarnessBrain, Manager, ProviderBrain, RuleBrain, tidy_plan
 from noctis.providers import MockProvider, TokenBudget
 from noctis.whiteboard import Whiteboard
-from noctis.workspace import GitWorkspace, SharedFolder, open_workspace
+from noctis.workspace import GitError, GitWorkspace, SharedFolder, open_workspace
 
 
 def _git(cwd, *args):
@@ -236,6 +236,16 @@ class Adapters(unittest.TestCase):
                            ('{"code": 403, "message": "The free tier is not available for this project"}', "signin"),
                            ("Segmentation fault", "crash")]:
             self.assertEqual(why_failed(text), kind)
+
+
+class Safety(unittest.TestCase):
+    def test_a_git_problem_never_falls_back_to_the_users_own_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            who = ["-c", "user.name=t", "-c", "user.email=t@localhost"]
+            for a in (["init", "-q"], [*who, "commit", "-q", "--allow-empty", "-m", "start"], ["branch", "noctis/same/result"]):
+                subprocess.run(["git", *a], cwd=tmp, check=True, capture_output=True)
+            with self.assertRaises(GitError):
+                open_workspace(tmp, "same")
 
 
 class Notes(unittest.TestCase):

@@ -36,7 +36,9 @@ flowchart TD
 | `noctis/cpu.py` | How busy the machine is |
 | `noctis/providers.py` | Optional API models for planning and review, under a token cap |
 | `noctis/view.py` | Board to desk states; rewinds a board to any point for replay |
-| `noctis/tui.py`, `noctis/server.py`, `noctis/web/` | Terminal view and the app |
+| `noctis/session.py` | The `noctis` prompt: goals and slash commands, all of them turned into `noctis run` |
+| `noctis/tui.py`, `noctis/term.py` | Live terminal view, and the small toolkit under it. Control codes in agents' text are removed |
+| `noctis/server.py`, `noctis/web/` | The app |
 | `noctis/site.py`, `api/demo.py` | The hosted demo |
 
 ## State and memory
@@ -52,6 +54,7 @@ Because the log is complete, the state at any moment can be worked out from it. 
 
 | Failure | Response |
 | - | - |
+| Git can't make the separate copies | Stop and say so; working in the user's own files takes `--shared` |
 | The plan can't be read, or the planner fails | Fall back to the rule-based plan |
 | The plan has loops, unknown agents or repeated ids | Tidied before use; tasks may only build on earlier ones |
 | The check fails on a task | Back to the agent once with the output, then left for you |

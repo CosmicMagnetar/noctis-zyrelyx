@@ -153,10 +153,12 @@ class GitWorkspace:
 
 
 def open_workspace(cwd: str, run_id: str, shared: bool = False):
-    """A GitWorkspace when `cwd` is in a git repository with a commit, else a SharedFolder."""
-    if not shared and shutil.which("git"):
-        try:
-            return GitWorkspace(cwd, run_id)
-        except GitError:
-            pass
-    return SharedFolder(cwd)
+    """A GitWorkspace when `cwd` is in a git repository with a commit, else a SharedFolder.
+
+    Any other git problem is raised: working in the user's own files has to be their choice.
+    """
+    if shared or not shutil.which("git"):
+        return SharedFolder(cwd)
+    if _git(cwd, "rev-parse", "-q", "--verify", "HEAD", ok=(0, 1, 128)).returncode:
+        return SharedFolder(cwd)
+    return GitWorkspace(cwd, run_id)

@@ -1,6 +1,6 @@
 # Real runs, December 30, 2026
 
-Five runs with real agents, in order, on a three-member Python project with one test. Each used Claude Code (Sonnet) as
+Six runs with real agents, in order, on a three-member Python project with one test. Each used Claude Code (Sonnet) as
 planner and reviewer and `--check "python3 -m unittest -q"`. One Mac, one afternoon: enough to find faults, not to
 measure anything.
 
@@ -11,6 +11,7 @@ measure anything.
 | 3 | Claude Code, Codex | 2 of 2 | 2:50 | Codex built, Claude Code reviewed and added tests. Nothing ran side by side. **Fixed:** the planner is told to separate independent parts. |
 | 4 | Claude Code, Codex, Gemini | 1 of 4 | 2:01 | The reviewer found a real fault that the tests missed (`--role ""` exported every member). Then it rejected the corrected code because Codex's *report* had a wrong line in it. **Fixed:** the reviewer judges the files. |
 | 5 | Claude Code, Codex, Gemini | 5 of 5 | 2:48 | See below. |
+| 6 | Claude Code, Codex | 3 of 3 | 1:33 | A smaller goal, given at the `noctis` prompt. Codex and Claude Code worked side by side, Claude Code reviewed and added a test, and `/merge` took the result. |
 
 ## Run 5
 

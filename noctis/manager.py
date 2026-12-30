@@ -192,6 +192,7 @@ class Manager:
         self.cpu = cpu or CpuMonitor()
         self.max_parallel, self.max_revisions = max(1, max_parallel), max_revisions
         self.ask = ask  # None means run without questions (--yes)
+        self.approve: Callable[[list[Task]], bool] | None = None  # a screen with its own way of asking
         self.check, self.check_timeout = check, check_timeout
         self.work = workspace or SharedFolder(cwd)
         self.extra = ""
@@ -218,7 +219,17 @@ class Manager:
         return tasks
 
     # step 2: confirm with the user (edit the split, add to the prompt)
+    def move(self, task_id: str, name: str) -> bool:
+        """Give a planned task to another harness; False when there is no such task or harness."""
+        if task_id not in self.board.tasks or name not in self.harnesses:
+            return False
+        self.board.update(task_id, assignee=name)
+        self.board.post("user", "assign", f"moved to {name}", task_id, assignee=name)
+        return True
+
     def confirm(self, tasks: list[Task]) -> bool:
+        if self.approve:
+            return self.approve(tasks)
         if self.ask is None:
             return True
         print("\nPlanned split:")
@@ -230,10 +241,7 @@ class Manager:
         moves = self.ask("Move a task? e.g. 't1=codex t2=gemini' (Enter to keep): ").strip()
         for m in moves.split():
             tid, _, name = m.partition("=")
-            if tid in self.board.tasks and name in self.harnesses:
-                self.board.update(tid, assignee=name)
-                self.board.post("user", "assign", f"moved to {name}", tid, assignee=name)
-            else:
+            if not self.move(tid, name):
                 print(f"  ignored {m!r}: no such task or harness")
         self.extra = self.ask("Anything every harness should know (stack, folder, limits)? (Enter for none): ").strip()
         go = self.ask("Run this plan? [Y/n]: ").strip().lower()

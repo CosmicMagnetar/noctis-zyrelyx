@@ -39,12 +39,18 @@ def run_demo() -> dict:
 
 
 class handler(BaseHTTPRequestHandler):
+    def do_GET(self):  # someone opened the address itself
+        self._send(405, {"error": "use the Run a demo now button on the front page"})
+
     def do_POST(self):
         try:
             code, body = 200, run_demo()
         except Exception as e:  # the page shows a plain message; the reason goes to the server log
             print(f"demo failed: {type(e).__name__}: {e}", file=sys.stderr)
             code, body = 500, {"error": "the demo run failed"}
+        self._send(code, body)
+
+    def _send(self, code: int, body: dict):
         data = json.dumps(body).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")

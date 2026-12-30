@@ -1,5 +1,6 @@
 """Noctis command line.
 
+  python -m noctis                             a prompt to give goals to (start here)
   python -m noctis detect                      list the harnesses installed here
   python -m noctis run "goal" [options]        plan, confirm, run, check
   python -m noctis watch --board FILE          live terminal view of a run
@@ -13,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -21,9 +23,10 @@ import time
 from .cpu import CpuMonitor
 from .harnesses import demo_harnesses, detect
 from .manager import HarnessBrain, Manager, ProviderBrain, RuleBrain
+from . import term
 from .providers import BudgetExceeded, ProviderError, TokenBudget, make_provider
 from .whiteboard import Entry, Whiteboard
-from .workspace import open_workspace
+from .workspace import GitError, open_workspace
 
 DEMO_CHECK = "python -m unittest -q"
 
@@ -109,17 +112,26 @@ def cmd_run(a) -> int:
             return 2
         brain = HarnessBrain(match[0], a.cwd)
 
-    board_path = a.board or os.path.join("runs", time.strftime("board-%Y%m%d-%H%M%S.json"))
+    run_id = f"{time.strftime('%m%d-%H%M%S')}-{secrets.token_hex(2)}"  # two runs may start in the same second
+    board_path = a.board or os.path.join("runs", f"board-{run_id}.json")
     board = Whiteboard(board_path)
     board.demo = a.demo
-    board.subscribe(_print_entry)
-    work = open_workspace(a.cwd, time.strftime("%m%d-%H%M%S"), shared=a.shared)
+    pretty = term.interactive() and not a.plain
+    if not pretty:
+        board.subscribe(_print_entry)
+    try:
+        work = open_workspace(a.cwd, run_id, shared=a.shared)
+    except GitError as e:
+        print(f"error: couldn't make a separate copy to work in: {e}\n"
+              "Pass --shared to let the agents work in the folder itself.", file=sys.stderr)
+        return 2
     mgr = Manager(harnesses, board, brain, CpuMonitor(a.cpu_limit), max_parallel=a.max_parallel,
                   ask=None if a.yes else input, check=a.check, workspace=work)
-    print(f"Harnesses: {', '.join(h.name for h in harnesses)} | brain: {brain.name} | board: {board_path}")
-    if work.branch:
+    if not pretty:
+        print(f"Harnesses: {', '.join(h.name for h in harnesses)} | brain: {brain.name} | board: {board_path}")
+    if work.branch and not pretty:
         print(f"Each task works in its own copy; accepted work goes to {work.branch}")
-    else:
+    elif not work.branch:
         print(f"All harnesses share {work.cwd} (not a git repository, or --shared), so they can overwrite each other")
     if not a.check:
         print("No --check command given, so finished work is judged without running anything")
@@ -130,19 +142,24 @@ def cmd_run(a) -> int:
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         print(f"Office: http://127.0.0.1:{a.port}   Terminal view: python -m noctis watch --board {board_path}")
     try:
-        final = mgr.run(a.goal)
+        if pretty:
+            from .tui import LiveRun
+            final = LiveRun().run(mgr, a.goal, ask=not a.yes)
+        else:
+            final = mgr.run(a.goal)
     except (BudgetExceeded, ProviderError) as e:
         board.post("manager", "error", str(e))
         print(f"run stopped: {e}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print("\nStopping the harnesses...", file=sys.stderr)
+        print("Stopped." if pretty else "\nStopping the harnesses...", file=sys.stderr)
         mgr.stop()
         board.post("user", "error", "Run stopped; unfinished work stays on its noctis/ branch")
         return 130
     if final is None:
         return 1
-    print("\n=== Result ===\n" + final)
+    if not pretty:
+        print("\n=== Result ===\n" + final)
     if a.ui and a.hold:
         try:
             print("Office still open; Ctrl+C to close.")
@@ -157,8 +174,24 @@ def cmd_run(a) -> int:
 
 def cmd_watch(a) -> int:
     from .tui import watch
+    if not os.path.exists(a.board):
+        print(f"error: no such whiteboard: {a.board}", file=sys.stderr)
+        return 2
     watch(a.board)
     return 0
+
+
+def cmd_session(p: argparse.ArgumentParser) -> int:
+    if not term.interactive():
+        p.print_help()
+        return 2
+    from .session import Session
+
+    def run(args: list[str]):
+        a = p.parse_args(["run", *args])
+        return cmd_run(a), a
+
+    return Session(run).loop()
 
 
 def cmd_serve(a) -> int:
@@ -197,7 +230,7 @@ def cmd_board(a) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="noctis", description="Runs your installed coding harnesses as one team.")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd")
 
     sub.add_parser("detect", help="list installed harnesses").set_defaults(fn=cmd_detect)
 
@@ -219,6 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--shared", action="store_true", help="work in the folder itself instead of a copy per task")
     r.add_argument("--timeout", type=int, default=900, help="seconds one harness may spend on one try")
     r.add_argument("--demo-delay", type=float, default=1.0, help="seconds the stand-ins pretend to work")
+    r.add_argument("--plain", action="store_true", help="plain log lines instead of the live view")
     r.add_argument("--yes", action="store_true", help="skip the confirm questions")
     r.add_argument("--ui", action="store_true", help="also open the 3D office app while the run goes")
     r.add_argument("--port", type=int, default=8765)
@@ -249,6 +283,8 @@ def main(argv: list[str] | None = None) -> int:
     b.set_defaults(fn=cmd_board)
 
     a = p.parse_args(argv)
+    if not a.cmd:
+        return cmd_session(p)
     return a.fn(a)
 
 

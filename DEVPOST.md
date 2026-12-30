@@ -1,12 +1,12 @@
 # Devpost submission text
 
-Paste each part into the matching box. Links marked TODO need filling in.
+Paste each part into the matching box. The video link marked TODO needs filling in.
 
 **Name:** Noctis
 
 **Tagline:** One goal, all the coding agents you already have, and nothing accepted until your own tests pass.
 
-**Try it:** TODO hosted demo · TODO repository · TODO video
+**Try it:** https://noctis-zyrelyx.vercel.app · https://github.com/CosmicMagnetar/noctis-zyrelyx · TODO video
 
 **Built with:** Python (standard library only), git worktrees, three.js, Claude Code, Codex CLI, Vercel
 
@@ -26,7 +26,8 @@ You give Noctis one goal and the command that proves the work, such as `npm test
 4. When an agent hits a limit, is signed out or is badly set up, another one takes its task.
 5. Accepted work is merged into a separate branch and checked again as a whole. Your own branch is never touched.
 
-You watch it in a 3D office where a desk lamp is on while that agent works, or in the terminal, and can replay any run.
+You work with it from one terminal prompt: approve the plan, watch each agent live, write to one while it works, then look
+at the change and merge it. A 3D office shows the same run, with a desk lamp on while that agent works, and can replay it.
 
 ## How we built it
 

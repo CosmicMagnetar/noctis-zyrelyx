@@ -10,6 +10,8 @@ your own sign-in.
 
 Built for the Zyrelyx Global AI Hackathon. All code here was written in December 2026.
 
+**[Watch a real run or try the demo in your browser](https://noctis-zyrelyx.vercel.app)**
+
 ## What it does that a single agent doesn't
 
 - **It checks, instead of believing.** You name a command (`--check "npm test"`). Noctis runs it itself on every piece of
@@ -22,26 +24,44 @@ Built for the Zyrelyx Global AI Hackathon. All code here was written in December
 
 ## Try it in a minute
 
-Python 3.9 or newer and git. No packages to install.
+Python 3.9 or newer and git. No other packages. Install it with [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv tool install git+https://github.com/CosmicMagnetar/noctis-zyrelyx
+```
+
+Then type `noctis` in your project, and `/demo` at the prompt. The demo uses three scripted stand-ins, not AI models: one
+ships a bug on its first try and one is out of quota. Planning, worktrees, tests, sending back, handing over and merging
+are the real thing.
+
+Without installing, run `python3 -m noctis` from a clone of this repository. The demo with the 3D office next to it:
 
 ```bash
 python3 -m noctis run "Add a CSV export to the members page" --demo --ui --hold
 ```
 
-Then open http://127.0.0.1:8765. The demo uses three scripted stand-ins, not AI models: one ships a bug on its first try
-and one is out of quota. Planning, worktrees, tests, sending back, handing over and merging are the real thing.
+Then open http://127.0.0.1:8765.
 
 ## Use it on your project
 
-```bash
-python3 -m noctis detect
+```
+$ noctis
+› /check npm test
+› Add a CSV export to the members page
 ```
 
+Noctis finds your agents, shows the plan and waits. Press Enter to run it, type `t1=codex` to move a task, or type a note
+for every agent. While it works, a live panel shows who is doing what, and you can write to an agent (`@codex use tabs`).
+Ctrl+C ends the run cleanly. Afterwards `/diff` shows the change, `/merge` takes it and `/office` plays the run back.
+`/help` lists the rest. Runs are kept in `~/.noctis/runs`, outside your project.
+
+The same as one command, for scripts:
+
 ```bash
-python3 -m noctis run "Add a CSV export to the members page" --cwd ../club-site --check "npm test" --brain claude --ui
+noctis run "Add a CSV export to the members page" --cwd ../club-site --check "npm test" --brain claude --ui
 ```
 
-You see the split first. You can move a task (`t1=codex`), add a note for everyone, or say no. When the run ends:
+When the run ends:
 
 ```bash
 git merge noctis/<run>/result
@@ -57,9 +77,10 @@ git merge noctis/<run>/result
 | `--timeout SECONDS` | Longest a harness may spend on one try (900) |
 | `--shared` | Work in the folder itself instead of a copy per task |
 | `--yes` | Skip the questions |
+| `--plain` | Plain log lines instead of the live view; automatic when the output is piped |
 
-Watch from another terminal with `python3 -m noctis watch --board runs/board-<time>.json`. Play a finished run back with
-`python3 -m noctis serve --board runs/board-<time>.json` and http://127.0.0.1:8765/?replay. API keys for an `api:` brain
+Watch from another terminal with `noctis watch --board runs/board-<time>.json`. Play a finished run back with
+`noctis serve --board runs/board-<time>.json` and http://127.0.0.1:8765/?replay. API keys for an `api:` brain
 come from environment variables only (`.env.example`).
 
 ## Harnesses
@@ -81,6 +102,7 @@ What those runs showed, including what went wrong, is in [REAL_RUNS.md](REAL_RUN
   installing first, put that in it (`--check "npm ci && npm test"`).
 - A folder that isn't a git repository has no isolation; there the harnesses share it and can overwrite each other.
 - Messages you post reach an agent at its next task or try, not in the middle of one.
+- The live terminal view has been used on macOS only. It has code for Windows that nobody has tried yet.
 - Real runs so far were on one small Python project on one Mac. There is no measurement yet of time or cost against a
   single agent, so none is claimed.
 
