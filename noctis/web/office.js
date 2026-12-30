@@ -425,7 +425,7 @@ export class Office {
   leave() {
     if (!this.you) return;
     this.scene.remove(this.you.robot.root); this.you.tag.remove(); this.people.delete("you");
-    this.you = null; this.keys.clear(); this.near = null; this.onNear(null);
+    this.you = this.following = null; this.keys.clear(); this.near = null; this.onNear(null);
     this.host.classList.remove("joined");
     this.resize();
   }
@@ -456,6 +456,7 @@ export class Office {
     this.scene.add(this.ring);
   }
   go(place) {
+    this.following = null;
     this.you.robot.at = null;
     this.you.robot.send(place);
     this.ring.position.set(place.x, 0.03, place.z); this.ring.material.opacity = 1;
@@ -468,9 +469,13 @@ export class Office {
     for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, r = seated ? 1.35 : 1.05; spots.push({ x: o.x + Math.sin(a) * r, z: o.z + Math.cos(a) * r }); }
     const free = spots.filter((p) => !this.floor.inside(p.x, p.z)).sort((p, q) => Math.hypot(p.x - me.x, p.z - me.z) - Math.hypot(q.x - me.x, q.z - me.z))[0];
     if (free) this.go({ ...free, face: Math.atan2(o.x - free.x, o.z - free.z) });
+    this.following = { d, x: o.x, z: o.z };
   }
   steer(dt) {
     const me = this.you.robot, f = +this.keys.has("up") - +this.keys.has("down"), r = +this.keys.has("right") - +this.keys.has("left");
+    const to = this.following;
+    if (f || r || (to && to.d === this.near && !me.route)) this.following = null; // met, or walking somewhere else now
+    else if (to && Math.hypot(to.d.robot.x - to.x, to.d.robot.z - to.z) > 0.7) this.visit(to.d.name); // it walked on
     if (f || r) {
       const yaw = this.controls.getAzimuthalAngle(), a = Math.atan2(r, -f) + yaw, off = turn(me.heading, a);
       me.goal = me.at = me.route = null;
