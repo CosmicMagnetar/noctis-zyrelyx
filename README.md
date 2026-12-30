@@ -157,6 +157,6 @@ blender -b --factory-startup -P models/build.py
 ## Credits
 
 [three.js](https://threejs.org) 0.160 (MIT), loaded from unpkg, draws the office. The 3D models were made for this project
-in Blender. The logo is an SVG made for this project from concept images by Google Gemini. The website uses the fonts Schibsted Grotesk and JetBrains Mono (OFL). Everything else is Python's standard
+in Blender. The logo is an SVG made for this project from concept images by Google Gemini. The voice in the video is AI-generated (Microsoft's Andrew voice, through edge-tts). The website uses the fonts Schibsted Grotesk and JetBrains Mono (OFL). Everything else is Python's standard
 library and code written for this project, with Claude used as a coding assistant. Claude Code, Codex, Gemini CLI, Aider
 and OpenCode belong to their makers; Noctis runs them unmodified and is not affiliated with them.
